@@ -4,6 +4,18 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val jarvisKeystorePath = System.getenv("JARVIS_KEYSTORE_FILE")
+val jarvisKeystorePassword = System.getenv("JARVIS_KEYSTORE_PASSWORD")
+val jarvisKeyAlias = System.getenv("JARVIS_KEY_ALIAS")
+val jarvisKeyPassword = System.getenv("JARVIS_KEY_PASSWORD")
+
+val jarvisSigningConfigured = listOf(
+    jarvisKeystorePath,
+    jarvisKeystorePassword,
+    jarvisKeyAlias,
+    jarvisKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.stark.jarvis"
     compileSdk = 35
@@ -16,8 +28,20 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("jarvis") {
+            if (jarvisSigningConfigured) {
+                storeFile = file(jarvisKeystorePath!!)
+                storePassword = jarvisKeystorePassword
+                keyAlias = jarvisKeyAlias
+                keyPassword = jarvisKeyPassword
+            }
         }
     }
 
@@ -29,8 +53,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+
         debug {
             isDebuggable = true
+
+            if (jarvisSigningConfigured) {
+                signingConfig = signingConfigs.getByName("jarvis")
+            }
         }
     }
 
@@ -38,9 +67,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
+
     buildFeatures {
         compose = true
     }
