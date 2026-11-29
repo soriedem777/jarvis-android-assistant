@@ -1,0 +1,26 @@
+node_modules
+dist
+.env
+.DS_Store
+*.apk
+jarvis-android-native/.gradle
+jarvis-android-native/build
+
+# Credenciais e segredos
+.env.*
+!.env.example
+*.jks
+*.keystore
+secrets.properties
+local.properties
+google-services.json
+
+# Android Studio e Gradle
+.idea/
+*.iml
+.gradle/
+build/
+firebase-applet-config.json
+
+# Arquivos compactados
+*.zip
