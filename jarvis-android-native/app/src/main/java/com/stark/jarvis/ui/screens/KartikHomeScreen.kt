@@ -148,6 +148,26 @@ fun KartikHomeScreen(
     var isCompactMode by remember { mutableStateOf(false) }
     var quickCommand by remember { mutableStateOf("") }
     var lastReply by remember { mutableStateOf("Às suas ordens, senhor. Toque em 'Ativar por Jarvis' ou 'Conversar ao Vivo' para iniciar.") }
+    var isImportingModel by remember { mutableStateOf(false) }
+    var modelImportMessage by remember { mutableStateOf<String?>(null) }
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isImportingModel = true
+                modelImportMessage = "Importando modelo Gemma..."
+                val result = runCatching { aiEngine.importModel(uri) }
+                isImportingModel = false
+                modelImportMessage = if (result.getOrDefault(false)) {
+                    "Modelo Gemma importado com sucesso."
+                } else {
+                    "Falha ao importar: ${result.exceptionOrNull()?.message ?: "verifique o arquivo selecionado."}"
+                }
+            }
+        }
+    }
 
     val calendarConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -603,11 +623,7 @@ fun KartikHomeScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
-                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
-                                }
-                                runCatching { context.startActivity(intent) }
+                                modelPickerLauncher.launch(arrayOf("*/*"))
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = JarvisDarkBg),
                             modifier = Modifier.weight(1f)
@@ -636,6 +652,19 @@ fun KartikHomeScreen(
                         }
                     }
 
+                    if (isImportingModel) {
+                        Text(
+                            "Importando modelo Gemma... Aguarde.",
+                            color = JarvisCyan,
+                            fontSize = 12.sp
+                        )
+                    } else if (modelImportMessage != null) {
+                        Text(
+                            modelImportMessage!!,
+                            color = JarvisCyan,
+                            fontSize = 12.sp
+                        )
+                    }
                     Text(
                         text = if (installedApps.isNotEmpty()) {
                             "Apps instalados detectados: " + installedApps.joinToString(", ") { it.first }

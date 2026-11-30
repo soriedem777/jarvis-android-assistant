@@ -1,7 +1,10 @@
 package com.stark.jarvis.core.ai
 
 import android.content.Context
+import android.net.Uri
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.channels.awaitClose
@@ -41,6 +44,38 @@ class GemmaLocalAIEngine(
         val modelsDir = File(context.filesDir, "models/gemma")
         if (!modelsDir.exists()) modelsDir.mkdirs()
         return File(modelsDir, config.modelType.fileName)
+    }
+
+    override suspend fun importModel(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val target = getModelFile()
+        val temporary = File(target.parentFile, target.name + ".part")
+
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                temporary.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: throw IllegalStateException("Não foi possível abrir o arquivo selecionado.")
+
+            if (temporary.length() < 1_000_000_000L) {
+                throw IllegalStateException("Arquivo muito pequeno. Verifique se selecionou o Gemma correto.")
+            }
+
+            unloadFromRam()
+            if (target.exists() && !target.delete()) {
+                throw IllegalStateException("Não foi possível substituir o modelo anterior.")
+            }
+            if (!temporary.renameTo(target)) {
+                throw IllegalStateException("Não foi possível salvar o modelo na pasta do JARVIS.")
+            }
+
+            currentStatus = ModelStatus.Ready
+            true
+        } catch (e: Exception) {
+            temporary.delete()
+            currentStatus = ModelStatus.Error(e.message ?: "Falha ao importar o modelo.")
+            false
+        }
     }
 
     override fun loadIntoRam(): Boolean {

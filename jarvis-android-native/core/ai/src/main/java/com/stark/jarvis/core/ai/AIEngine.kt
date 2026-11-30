@@ -1,5 +1,6 @@
 package com.stark.jarvis.core.ai
 
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 
 sealed class ModelStatus {
@@ -38,6 +39,7 @@ interface AIEngine {
     ): IntentResponse
 
     fun streamReply(prompt: String): Flow<String>
+    suspend fun importModel(uri: Uri): Boolean
     fun loadIntoRam(): Boolean
     fun unloadFromRam()
     fun getDiagnostics(): EngineDiagnostics
