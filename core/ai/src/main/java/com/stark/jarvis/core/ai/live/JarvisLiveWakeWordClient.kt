@@ -203,8 +203,8 @@ class JarvisLiveWakeWordClient(
             PackageManager.PERMISSION_GRANTED
 
     fun startWakeStandby(
-        onWakeWordDetected: ((trailingText: String) -> Unit)? = null,
-        preserveRetryCount: Boolean = false
+        preserveRetryCount: Boolean = false,
+        onWakeWordDetected: ((trailingText: String) -> Unit)? = null
     ) {
         if (!hasRecordPermission()) {
             _errorMessage.value = "Permissão RECORD_AUDIO não concedida."
@@ -332,7 +332,7 @@ class JarvisLiveWakeWordClient(
         val recognizer = wakeRecognizer
         if (recognizer == null) {
             Log.w(TAG, "[JARVIS-WAKE] Reconhecedor nulo; reinicializando vigília.")
-            startWakeStandby(wakeCallback, preserveRetryCount = true)
+            startWakeStandby(preserveRetryCount = true, onWakeWordDetected = wakeCallback)
             return
         }
 
@@ -538,7 +538,7 @@ class JarvisLiveWakeWordClient(
                                 ioScope.launch {
                                     delay(1600L)
                                     if (_wakeStandbyEnabled.value) {
-                                        startWakeStandby(wakeCallback)
+                                        startWakeStandby(onWakeWordDetected = wakeCallback)
                                     } else {
                                         stopLiveSession()
                                     }
@@ -596,7 +596,7 @@ class JarvisLiveWakeWordClient(
                 Log.i(TAG, "[JARVIS-LIVE] WebSocket encerrado ($code): $reason")
                 stopAudioCapture()
                 if (!manualCloseRequested && _wakeStandbyEnabled.value) {
-                    startWakeStandby(wakeCallback)
+                    startWakeStandby(onWakeWordDetected = wakeCallback)
                 } else if (_state.value != LiveVoiceState.ERROR && _state.value != LiveVoiceState.AWAITING_WAKE) {
                     _state.value = LiveVoiceState.OFF
                 }
