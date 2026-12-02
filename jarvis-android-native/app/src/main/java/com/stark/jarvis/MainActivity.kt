@@ -35,9 +35,6 @@ class MainActivity : ComponentActivity() {
                         liveClient = app.liveClient,
                         authorizationManager = app.authorizationManager,
                         calendarAuthManager = app.calendarAuthManager,
-                        integrationHub = app.integrationHub,
-                        taskManager = app.taskManager,
-                        notificationCenter = app.notificationCenter,
                         serviceViewModel = serviceViewModel
                     )
                 }

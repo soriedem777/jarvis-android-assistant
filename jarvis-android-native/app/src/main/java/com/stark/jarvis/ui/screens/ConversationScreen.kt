@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stark.jarvis.JarvisApplication
 import com.stark.jarvis.core.ai.AIEngine
 import com.stark.jarvis.core.ai.voice.JarvisVoiceEngine
 import com.stark.jarvis.ui.theme.JarvisCyan
@@ -25,71 +26,38 @@ import kotlinx.coroutines.launch
 data class ChatMessage(val sender: String, val message: String, val isUser: Boolean)
 
 @Composable
-fun ConversationScreen(
-    aiEngine: AIEngine,
-    voiceEngine: JarvisVoiceEngine
-) {
-    var messages by remember {
-        mutableStateOf(
-            listOf(ChatMessage("JARVIS", "Às suas ordens, senhor. Todos os subsistemas estão operando com absoluta precisão.", false))
-        )
-    }
+fun ConversationScreen(aiEngine: AIEngine, voiceEngine: JarvisVoiceEngine) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as JarvisApplication
+    var messages by remember { mutableStateOf(listOf(ChatMessage("JARVIS", "Às suas ordens. Gemma local permanece como núcleo de inteligência.", false))) }
     var inputText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val voiceConfig by voiceEngine.currentConfig.collectAsState()
-
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(10.dp)) {
             items(messages) { msg ->
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (msg.isUser) JarvisCyan.copy(alpha = 0.2f) else JarvisSurface
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(text = msg.sender, color = if (msg.isUser) JarvisCyan else Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        Text(text = msg.message, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                Card(shape=RoundedCornerShape(12.dp), colors=CardDefaults.cardColors(containerColor=if(msg.isUser) JarvisCyan.copy(alpha=.2f) else JarvisSurface), modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(msg.sender, color=if(msg.isUser) JarvisCyan else Color.White, fontWeight=FontWeight.Bold, fontSize=11.sp)
+                        Text(msg.message, color=Color.White, fontSize=13.sp, modifier=Modifier.padding(top=4.dp))
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("Fale ou digite um comando...") },
-                modifier = Modifier.weight(1f)
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            IconButton(
-                onClick = {
-                    if (inputText.isNotBlank()) {
-                        val text = inputText
-                        inputText = ""
-                        messages = messages + ChatMessage("Você", text, true)
-                        coroutineScope.launch {
-                            val response = aiEngine.processIntent(text)
-                            messages = messages + ChatMessage("JARVIS", response.replyText, false)
-                            if (voiceConfig.autoSpeak) {
-                                voiceEngine.speak(response.replyText)
-                            }
-                        }
-                    }
-                },
-                modifier = Modifier.background(JarvisCyan, RoundedCornerShape(12.dp))
-            ) {
-                Icon(Icons.Default.Send, contentDescription = "Enviar", tint = JarvisDarkBg)
-            }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(value=inputText, onValueChange={inputText=it}, placeholder={Text("Fale ou digite um comando...")}, modifier=Modifier.weight(1f), enabled=!busy)
+            Spacer(Modifier.width(8.dp))
+            IconButton(enabled=!busy && inputText.isNotBlank(), onClick={
+                val text=inputText.trim(); inputText=""; messages=messages+ChatMessage("Você",text,true); busy=true
+                coroutineScope.launch {
+                    val answer=runCatching { app.agentCoordinator.respond(text) }.getOrElse { "Falha no agente local: ${it.message ?: "erro desconhecido"}" }
+                    messages=messages+ChatMessage("JARVIS",answer,false)
+                    if(voiceConfig.autoSpeak) voiceEngine.speak(answer)
+                    busy=false
+                }
+            }, modifier=Modifier.background(JarvisCyan,RoundedCornerShape(12.dp))) { Icon(Icons.Default.Send, contentDescription="Enviar", tint=JarvisDarkBg) }
         }
+        if(busy) Text("Gemma está processando localmente…", color=JarvisCyan, fontSize=10.sp, modifier=Modifier.padding(top=6.dp))
     }
 }

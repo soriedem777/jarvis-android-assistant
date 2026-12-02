@@ -7,14 +7,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
+import com.stark.jarvis.JarvisApplication
 import com.stark.jarvis.core.ai.AIEngine
 import com.stark.jarvis.core.ai.live.JarvisLiveWakeWordClient
-import com.stark.jarvis.core.ai.tasks.JarvisTaskManager
 import com.stark.jarvis.core.ai.voice.JarvisVoiceEngine
 import com.stark.jarvis.core.security.AuthorizationManager
 import com.stark.jarvis.core.security.GoogleCalendarAuthManager
-import com.stark.jarvis.core.security.integrations.JarvisIntegrationHub
-import com.stark.jarvis.notifications.JarvisNotificationCenter
 import com.stark.jarvis.service.JarvisForegroundViewModel
 import com.stark.jarvis.ui.screens.*
 import com.stark.jarvis.ui.theme.JarvisCyan
@@ -27,9 +25,6 @@ fun JarvisNavGraph(
     liveClient: JarvisLiveWakeWordClient,
     authorizationManager: AuthorizationManager,
     calendarAuthManager: GoogleCalendarAuthManager? = null,
-    integrationHub: JarvisIntegrationHub? = null,
-    taskManager: JarvisTaskManager? = null,
-    notificationCenter: JarvisNotificationCenter? = null,
     serviceViewModel: JarvisForegroundViewModel
 ) {
     var selectedScreen by remember { mutableStateOf("home") }
@@ -67,6 +62,13 @@ fun JarvisNavGraph(
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = JarvisCyan, selectedTextColor = JarvisCyan)
                 )
                 NavigationBarItem(
+                    selected = selectedScreen == "memories",
+                    onClick = { selectedScreen = "memories" },
+                    icon = { Icon(Icons.Default.Storage, contentDescription = "Memória local") },
+                    label = { Text("Memória", fontSize = 10.sp) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = JarvisCyan, selectedTextColor = JarvisCyan)
+                )
+                NavigationBarItem(
                     selected = selectedScreen == "permissions",
                     onClick = { selectedScreen = "permissions" },
                     icon = { Icon(Icons.Default.Tune, contentDescription = "Permissões") },
@@ -89,12 +91,17 @@ fun JarvisNavGraph(
                 )
                 "conversation" -> ConversationScreen(aiEngine = aiEngine, voiceEngine = voiceEngine)
                 "voice" -> VoiceSettingsScreen(voiceEngine = voiceEngine, liveClient = liveClient)
-                "suggestions" -> SuggestionsScreen(authorizationManager = authorizationManager)
+                "suggestions" -> {
+                    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as JarvisApplication
+                    SuggestionsScreen(authorizationManager = authorizationManager, onApprove = { app.approvedActionExecutor.approveAndExecute(it) }, onReject = { app.approvedActionExecutor.reject(it) })
+                }
+                "memories" -> {
+                    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as JarvisApplication
+                    MemoriesScreen(repository = app.memoryRepository)
+                }
                 "permissions" -> PermissionsScreen(
                     serviceViewModel = serviceViewModel,
-                    calendarAuthManager = calendarAuthManager,
-                    integrationHub = integrationHub,
-                    notificationCenter = notificationCenter
+                    calendarAuthManager = calendarAuthManager
                 )
             }
         }

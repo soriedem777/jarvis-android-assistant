@@ -5,12 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
-enum class ActionRiskLevel {
-    READ_ONLY,
-    COMMUNICATION,
-    SYSTEM_SETTING,
-    FINANCIAL_OR_DESTRUCTIVE
-}
+/** Risk levels are deliberately conservative. Every device-changing action needs a fresh approval. */
+enum class ActionRiskLevel { READ_ONLY, LOCAL_CHANGE, COMMUNICATION, SYSTEM_SETTING, FINANCIAL_OR_DESTRUCTIVE }
 
 data class ActionAuthorizationRequest(
     val id: String = UUID.randomUUID().toString(),
@@ -21,32 +17,61 @@ data class ActionAuthorizationRequest(
     val usedData: String,
     val proposedAction: String,
     val riskLevel: ActionRiskLevel,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /** Opaque action payload; never trusted until revalidated by the executor. */
+    val actionType: String = "",
+    val actionPayload: String = ""
 )
 
-class AuthorizationManager {
+class AuthorizationManager(
+    private val requestTtlMs: Long = 60_000L,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
     private val _pendingRequests = MutableStateFlow<List<ActionAuthorizationRequest>>(emptyList())
     val pendingRequests: StateFlow<List<ActionAuthorizationRequest>> = _pendingRequests.asStateFlow()
 
+    @Synchronized
     fun submitRequest(request: ActionAuthorizationRequest) {
-        synchronized(this) {
+        pruneExpired()
+        // A duplicate request ID must never replace an existing pending request.
+        if (_pendingRequests.value.none { it.id == request.id }) {
             _pendingRequests.value = _pendingRequests.value + request
         }
     }
 
+    /** Returns the exact approved request once. The caller must still validate and execute it. */
+    @Synchronized
+    fun approveAndConsume(requestId: String): ActionAuthorizationRequest? {
+        pruneExpired()
+        val request = _pendingRequests.value.firstOrNull { it.id == requestId } ?: return null
+        _pendingRequests.value = _pendingRequests.value.filterNot { it.id == requestId }
+        return request
+    }
+
+    @Synchronized
     fun authorizeAction(requestId: String, modifiedAction: String? = null): Boolean {
-        synchronized(this) {
-            val req = _pendingRequests.value.find { it.id == requestId } ?: return false
-            _pendingRequests.value = _pendingRequests.value.filter { it.id != requestId }
-            return true
-        }
+        // Compatibility API: approval is not an execution signal and cannot authorize modified args.
+        if (!modifiedAction.isNullOrBlank()) return false
+        return approveAndConsume(requestId) != null
     }
 
+    @Synchronized
     fun rejectAction(requestId: String) {
-        synchronized(this) {
-            _pendingRequests.value = _pendingRequests.value.filter { it.id != requestId }
-        }
+        _pendingRequests.value = _pendingRequests.value.filterNot { it.id == requestId }
     }
 
-    fun getPendingRequests(): List<ActionAuthorizationRequest> = _pendingRequests.value
+    @Synchronized
+    fun refreshPendingRequests() { pruneExpired() }
+
+    @Synchronized
+    fun getPendingRequests(): List<ActionAuthorizationRequest> {
+        pruneExpired()
+        return _pendingRequests.value
+    }
+
+    @Synchronized
+    private fun pruneExpired() {
+        val now = clock()
+        _pendingRequests.value = _pendingRequests.value.filter { now - it.timestamp in 0..requestTtlMs }
+    }
 }

@@ -24,3 +24,5 @@ firebase-applet-config.json
 
 # Arquivos compactados
 *.zip
+
+*.bak

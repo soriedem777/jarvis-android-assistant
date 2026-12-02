@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -65,7 +64,6 @@ private data class RemoteOAuthConfig(
     val webClientIdConfigured: Boolean = false,
     val clientSecretConfigured: Boolean = false,
     val offlineAccessConfigured: Boolean = false,
-    val androidDirectAuthSupported: Boolean = true,
     val missingRequirements: List<String> = emptyList(),
     val diagnosticMessage: String? = null,
     val networkError: String? = null
@@ -74,12 +72,11 @@ private data class RemoteOAuthConfig(
 /**
  * Gerenciador oficial Google OAuth 2.0 nativo (Play Services AuthorizationClient) — Fase 1 (Somente Leitura).
  *
- * Fluxo primário Android direto (uso pessoal sem GOOGLE_OAUTH_CLIENT_SECRET no backend):
+ * Segurança:
  * - Solicita EXCLUSIVAMENTE https://www.googleapis.com/auth/calendar.events.readonly.
- * - Autentica via credencial OAuth Android (com.stark.jarvis + SHA-1) no projeto pivotal-myth-399017.
- * - Armazena o token protegido em EncryptedSharedPreferences (AES256-GCM) com renovação silenciosa segura.
- * - Transmite o token ao backend exclusivamente por HTTPS/WSS e nunca registra tokens em logs.
- * - Preserva compatibilidade com sessionId caso o fluxo offline no servidor também esteja configurado.
+ * - Não utiliza WebView.
+ * - Client Secret e tokens access/refresh ficam protegidos exclusivamente no backend.
+ * - O aplicativo armazena apenas o sessionId opaco em EncryptedSharedPreferences.
  */
 class GoogleCalendarAuthManager(
     context: Context,
@@ -88,18 +85,10 @@ class GoogleCalendarAuthManager(
     companion object {
         private const val TAG = "JARVIS-CALENDAR-AUTH"
         const val CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
-        const val TARGET_GCP_PROJECT_ID = "pivotal-myth-399017"
-        const val ANDROID_PACKAGE_NAME = "com.stark.jarvis"
         private const val PREFS_NAME = "jarvis_calendar_secure_prefs"
         private const val KEY_SESSION_ID = "calendar_session_id"
-        private const val KEY_ACCESS_TOKEN = "calendar_access_token"
-        private const val KEY_TOKEN_EXPIRES_AT_MS = "calendar_token_expires_at_ms"
+        private const val KEY_SESSION_SERVER_URL = "calendar_session_server_url"
         private const val KEY_CALENDAR_LABEL = "calendar_label"
-        private const val DEFAULT_ACCESS_TOKEN_TTL_MS = 50L * 60L * 1000L
-        private const val REFRESH_MARGIN_MS = 3L * 60L * 1000L
-
-        fun isSecureTokenTransportUrl(url: String): Boolean =
-            url.trim().startsWith("https://", ignoreCase = true)
     }
 
     private val appContext = context.applicationContext
@@ -123,13 +112,13 @@ class GoogleCalendarAuthManager(
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
         }.onFailure { err ->
-            Log.e(TAG, "Falha ao inicializar EncryptedSharedPreferences (${err.javaClass.simpleName})")
+            Log.e(TAG, "Falha ao inicializar EncryptedSharedPreferences", err)
         }.getOrNull()
     }
 
     private val _state = MutableStateFlow(
         CalendarConnectionState(
-            connected = !getAccessToken().isNullOrBlank() || !getSessionId().isNullOrBlank(),
+            connected = !getSessionId().isNullOrBlank(),
             calendarLabel = getStoredCalendarLabel() ?: "Calendário Principal"
         )
     )
@@ -137,38 +126,40 @@ class GoogleCalendarAuthManager(
 
     var onSessionChanged: (() -> Unit)? = null
 
-    fun getSessionId(): String? =
-        encryptedPrefs?.getString(KEY_SESSION_ID, null)?.takeIf { it.isNotBlank() }
+    private fun sessionBelongsToCurrentServer(): Boolean {
+        val prefs = encryptedPrefs ?: return false
+        val storedServer = prefs.getString(KEY_SESSION_SERVER_URL, null)?.trimEnd()
+        val currentServer = serverBaseUrlProvider().trim().trimEnd('/')
+        val belongs = !storedServer.isNullOrBlank() &&
+            storedServer.trimEnd('/') == currentServer &&
+            isSecureBaseUrl(currentServer)
+        if (!belongs && !prefs.getString(KEY_SESSION_ID, null).isNullOrBlank()) {
+            // Legacy/unbound or previous-host sessions are discarded locally, never forwarded.
+            prefs.edit()
+                .remove(KEY_SESSION_ID)
+                .remove(KEY_SESSION_SERVER_URL)
+                .remove(KEY_CALENDAR_LABEL)
+                .apply()
+        }
+        return belongs
+    }
 
-    fun getAccessToken(): String? =
-        encryptedPrefs?.getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
-
-    private fun getTokenExpiresAtMs(): Long =
-        encryptedPrefs?.getLong(KEY_TOKEN_EXPIRES_AT_MS, 0L) ?: 0L
-
-    private fun isDirectTokenExpiringSoon(): Boolean {
-        val expiresAt = getTokenExpiresAtMs()
-        if (expiresAt <= 0L) return true
-        return System.currentTimeMillis() >= (expiresAt - REFRESH_MARGIN_MS)
+    fun getSessionId(): String? {
+        if (!sessionBelongsToCurrentServer()) return null
+        return encryptedPrefs?.getString(KEY_SESSION_ID, null)?.takeIf { it.isNotBlank() }
     }
 
     private fun getStoredCalendarLabel(): String? =
-        encryptedPrefs?.getString(KEY_CALENDAR_LABEL, null)?.takeIf { it.isNotBlank() }
+        if (sessionBelongsToCurrentServer()) {
+            encryptedPrefs?.getString(KEY_CALENDAR_LABEL, null)?.takeIf { it.isNotBlank() }
+        } else null
 
-    private fun saveDirectAccessTokenLocally(accessToken: String, calendarLabel: String? = null) {
-        val cleanLabel = calendarLabel?.takeIf { it.isNotBlank() } ?: getStoredCalendarLabel() ?: "Calendário Principal"
-        val expiresAt = System.currentTimeMillis() + DEFAULT_ACCESS_TOKEN_TTL_MS
-        encryptedPrefs?.edit()
-            ?.putString(KEY_ACCESS_TOKEN, accessToken)
-            ?.putLong(KEY_TOKEN_EXPIRES_AT_MS, expiresAt)
-            ?.putString(KEY_CALENDAR_LABEL, cleanLabel)
-            ?.apply()
-        onSessionChanged?.invoke()
-    }
-
-    private fun saveSessionLocally(sessionId: String, calendarLabel: String) {
+    private fun saveSessionLocally(sessionId: String, calendarLabel: String, serverBaseUrl: String) {
+        val safeBaseUrl = serverBaseUrl.trim().trimEnd('/')
+        if (!isSecureBaseUrl(safeBaseUrl)) throw IllegalArgumentException("Servidor OAuth não seguro.")
         encryptedPrefs?.edit()
             ?.putString(KEY_SESSION_ID, sessionId)
+            ?.putString(KEY_SESSION_SERVER_URL, safeBaseUrl)
             ?.putString(KEY_CALENDAR_LABEL, calendarLabel)
             ?.apply()
         onSessionChanged?.invoke()
@@ -177,91 +168,33 @@ class GoogleCalendarAuthManager(
     private fun clearLocalSession() {
         encryptedPrefs?.edit()
             ?.remove(KEY_SESSION_ID)
-            ?.remove(KEY_ACCESS_TOKEN)
-            ?.remove(KEY_TOKEN_EXPIRES_AT_MS)
+            ?.remove(KEY_SESSION_SERVER_URL)
             ?.remove(KEY_CALENDAR_LABEL)
             ?.apply()
         onSessionChanged?.invoke()
     }
 
-    private fun buildDirectReadonlyAuthRequest(): AuthorizationRequest =
-        AuthorizationRequest.Builder()
-            .setRequestedScopes(listOf(Scope(CALENDAR_READONLY_SCOPE)))
-            .build()
-
-    private suspend fun refreshDirectAccessTokenSilently(): String? {
-        return runCatching {
-            val result = Identity.getAuthorizationClient(appContext)
-                .authorize(buildDirectReadonlyAuthRequest())
-                .await()
-            if (!result.hasResolution()) {
-                val fresh = result.accessToken?.trim().orEmpty()
-                if (fresh.isNotBlank()) {
-                    saveDirectAccessTokenLocally(fresh)
-                    fresh
-                } else {
-                    null
-                }
-            } else {
-                null
-            }
-        }.onFailure { err ->
-            Log.w(TAG, "Renovação silenciosa de token do Google Agenda indisponível (${err.javaClass.simpleName})")
-        }.getOrNull()
-    }
-
-    /**
-     * Retorna um accessToken válido (renovando silenciosamente em segundo plano se estiver perto de expirar).
-     * Deve ser chamado fora da thread principal (ex.: IO / WebSocket handshake).
-     */
-    fun ensureFreshAccessTokenBlocking(): String? {
-        val current = getAccessToken() ?: return null
-        if (!isDirectTokenExpiringSoon()) {
-            return current
-        }
-        return runBlocking(Dispatchers.IO) {
-            refreshDirectAccessTokenSilently()
-        }
-    }
+    private fun isSecureBaseUrl(baseUrl: String): Boolean = runCatching {
+        val uri = java.net.URI(baseUrl.trim())
+        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null
+    }.getOrDefault(false)
 
     fun checkServerSessionStatus() {
-        val currentAccessToken = getAccessToken()
         val currentSessionId = getSessionId()
-
-        if (!currentAccessToken.isNullOrBlank()) {
-            ioScope.launch {
-                val validToken = if (isDirectTokenExpiringSoon()) {
-                    refreshDirectAccessTokenSilently()
-                } else {
-                    currentAccessToken
-                }
-                if (validToken.isNullOrBlank()) {
-                    clearLocalSession()
-                    _state.value = _state.value.copy(
-                        connected = false,
-                        expired = true,
-                        events = emptyList(),
-                        errorMessage = "Autorização do Google Agenda expirou. Toque em 'Conectar Google Agenda' para renovar."
-                    )
-                } else {
-                    _state.value = _state.value.copy(
-                        connected = true,
-                        expired = false,
-                        errorMessage = null
-                    )
-                }
-            }
-            return
-        }
-
         if (currentSessionId.isNullOrBlank()) {
-            _state.value = _state.value.copy(connected = false)
+            _state.value = _state.value.copy(
+                connected = false,
+                calendarLabel = "Calendário Principal",
+                events = emptyList(),
+                expired = false,
+                errorMessage = null
+            )
             return
         }
-
         ioScope.launch {
             val baseUrl = serverBaseUrlProvider().trimEnd('/')
-            if (!isSecureTokenTransportUrl(baseUrl)) {
+            if (!isSecureBaseUrl(baseUrl)) {
+                _state.value = _state.value.copy(connected = false, errorMessage = "Conexão com o servidor recusada: HTTPS é obrigatório.")
                 return@launch
             }
             runCatching {
@@ -281,7 +214,7 @@ class GoogleCalendarAuthManager(
                             connected = false,
                             expired = json.optBoolean("expired", true),
                             events = emptyList(),
-                            errorMessage = "Sessão do Google Agenda expirada. Toque em 'Conectar Google Agenda' para reconectar."
+                            errorMessage = "Sessão do Google Agenda não ativa no servidor (armazenamento em memória). Toque em 'Conectar Google Agenda' para autorizar."
                         )
                     } else {
                         _state.value = _state.value.copy(
@@ -297,20 +230,21 @@ class GoogleCalendarAuthManager(
     }
 
     /**
-     * Valida os pré-requisitos para autenticação direta Android:
-     * - Google Play Services ativo
-     * - Servidor configurado com HTTPS (para transmissão segura do token)
-     * Não exige GOOGLE_OAUTH_CLIENT_SECRET no servidor.
+     * Valida previamente Google Play Services e /api/calendar/oauth/config antes de abrir o fluxo OAuth.
      */
     fun validateOAuthPrerequisites(onResult: ((Boolean) -> Unit)? = null) {
         ioScope.launch {
             val baseUrl = serverBaseUrlProvider().trimEnd('/')
-            val ok = runPreflightCheck(baseUrl)
+            val ok = runPreflightCheck(baseUrl) != null
             onResult?.invoke(ok)
         }
     }
 
-    private fun runPreflightCheck(baseUrl: String): Boolean {
+    private fun runPreflightCheck(baseUrl: String): String? {
+        if (!isSecureBaseUrl(baseUrl)) {
+            _state.value = _state.value.copy(oauthReady = false, missingOAuthItems = listOf("Endpoint HTTPS válido"), oauthDiagnosticMessage = "Conexão recusada: HTTPS é obrigatório e credenciais não podem ficar na URL.")
+            return null
+        }
         val gmsStatus = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext)
         if (gmsStatus != ConnectionResult.SUCCESS) {
             val msg = "Google Play Services indisponível ou desatualizado neste aparelho (código $gmsStatus)."
@@ -319,28 +253,39 @@ class GoogleCalendarAuthManager(
                 missingOAuthItems = listOf("Google Play Services ativo"),
                 oauthDiagnosticMessage = msg
             )
-            return false
-        }
-
-        if (!isSecureTokenTransportUrl(baseUrl)) {
-            val msg = "Transporte inseguro bloqueado: configure o servidor com HTTPS para transmitir o token do Google Agenda."
-            _state.value = _state.value.copy(
-                oauthReady = false,
-                missingOAuthItems = listOf("Servidor com HTTPS ativo"),
-                oauthDiagnosticMessage = msg
-            )
-            return false
+            return null
         }
 
         val remote = fetchPublicOAuthConfig(baseUrl)
         if (!remote.reachable) {
-            val msg = remote.networkError ?: "Servidor JARVIS inacessível em $baseUrl."
+            val msg = remote.networkError ?: "Servidor JARVIS inacessível em $baseUrl para validar OAuth."
             _state.value = _state.value.copy(
                 oauthReady = false,
-                missingOAuthItems = listOf("Conexão HTTPS com $baseUrl"),
+                missingOAuthItems = listOf("Conexão com $baseUrl/api/calendar/oauth/config"),
                 oauthDiagnosticMessage = msg
             )
-            return false
+            return null
+        }
+
+        val effectiveWebClientId = remote.webClientId.ifBlank { BuildConfig.GOOGLE_WEB_CLIENT_ID }.trim()
+        val missing = remote.missingRequirements.toMutableList()
+        if (effectiveWebClientId.isBlank() && missing.none { it.contains("GOOGLE_OAUTH_CLIENT_ID") }) {
+            missing += "GOOGLE_OAUTH_CLIENT_ID (Web Client ID de pivotal-myth-399017)"
+        }
+        if (!remote.clientSecretConfigured && missing.none { it.contains("GOOGLE_OAUTH_CLIENT_SECRET") }) {
+            missing += "GOOGLE_OAUTH_CLIENT_SECRET"
+        }
+
+        val isReady = remote.offlineAccessConfigured && effectiveWebClientId.isNotBlank() && missing.isEmpty()
+        if (!isReady) {
+            val diag = remote.diagnosticMessage?.takeIf { it.isNotBlank() }
+                ?: "Configuração OAuth pendente: ${missing.joinToString(", ")}"
+            _state.value = _state.value.copy(
+                oauthReady = false,
+                missingOAuthItems = missing,
+                oauthDiagnosticMessage = diag
+            )
+            return null
         }
 
         _state.value = _state.value.copy(
@@ -348,21 +293,21 @@ class GoogleCalendarAuthManager(
             missingOAuthItems = emptyList(),
             oauthDiagnosticMessage = null
         )
-        return true
+        return effectiveWebClientId
     }
 
     /**
      * Inicia o fluxo oficial Google Play Services AuthorizationClient (sem WebView)
-     * utilizando a credencial OAuth Android de pivotal-myth-399017 (com.stark.jarvis + SHA-1),
-     * mantendo exclusivamente o escopo calendar.events.readonly e sem depender de GOOGLE_OAUTH_CLIENT_SECRET.
+     * somente após aprovação da validação prévia OAuth.
      */
     fun startConnectFlow(onNeedsResolution: (PendingIntent) -> Unit) {
         _state.value = _state.value.copy(isLoading = true, errorMessage = null, expired = false)
         ioScope.launch {
             val baseUrl = serverBaseUrlProvider().trimEnd('/')
-            if (!runPreflightCheck(baseUrl)) {
+            val webClientId = runPreflightCheck(baseUrl)
+            if (webClientId.isNullOrBlank()) {
                 val diagMsg = _state.value.oauthDiagnosticMessage
-                    ?: "Pré-requisitos do Google Play Services ou HTTPS não atendidos."
+                    ?: "Configuração OAuth incompleta no servidor para o projeto pivotal-myth-399017."
                 _state.value = _state.value.copy(
                     isLoading = false,
                     errorMessage = diagMsg
@@ -370,10 +315,13 @@ class GoogleCalendarAuthManager(
                 return@launch
             }
 
+            val authRequest = AuthorizationRequest.Builder()
+                .setRequestedScopes(listOf(Scope(CALENDAR_READONLY_SCOPE)))
+                .requestOfflineAccess(webClientId)
+                .build()
+
             runCatching {
-                Identity.getAuthorizationClient(appContext)
-                    .authorize(buildDirectReadonlyAuthRequest())
-                    .await()
+                Identity.getAuthorizationClient(appContext).authorize(authRequest).await()
             }.onSuccess { result ->
                 if (result.hasResolution()) {
                     val pending = result.pendingIntent
@@ -386,21 +334,20 @@ class GoogleCalendarAuthManager(
                         )
                     }
                 } else {
-                    val directToken = result.accessToken?.trim().orEmpty()
-                    val code = result.serverAuthCode?.trim().orEmpty()
-                    when {
-                        directToken.isNotBlank() -> completeDirectAndroidConnection(directToken)
-                        code.isNotBlank() -> exchangeAuthCodeWithBackend(baseUrl, code)
-                        else -> _state.value = _state.value.copy(
+                    val code = result.serverAuthCode
+                    if (!code.isNullOrBlank()) {
+                        exchangeAuthCodeWithBackend(baseUrl, code)
+                    } else {
+                        _state.value = _state.value.copy(
                             isLoading = false,
-                            errorMessage = "O Google Play Services não retornou autorização de leitura para o Google Agenda."
+                            errorMessage = "Código de autorização não recebido do Google Play Services."
                         )
                     }
                 }
             }.onFailure { err ->
-                Log.e(TAG, "Erro ao iniciar AuthorizationClient (${err.javaClass.simpleName})")
+                Log.e(TAG, "Erro ao iniciar AuthorizationClient", err)
                 val userMsg = if (err is ApiException) {
-                    "Falha na autorização Google (código ${err.statusCode}). Verifique a credencial OAuth Android ($ANDROID_PACKAGE_NAME + SHA-1) no projeto $TARGET_GCP_PROJECT_ID."
+                    "Falha na autorização Google (código ${err.statusCode}). Verifique Client ID Android (com.stark.jarvis + SHA-1) no projeto pivotal-myth-399017."
                 } else {
                     "Não foi possível iniciar autorização Google: ${err.message}"
                 }
@@ -410,8 +357,8 @@ class GoogleCalendarAuthManager(
     }
 
     /**
-     * Recebe o resultado da tela oficial de consentimento do Google e salva o accessToken
-     * criptografado no dispositivo (EncryptedSharedPreferences) com escopo somente leitura.
+     * Recebe o resultado da tela oficial de consentimento do Google e troca o serverAuthCode
+     * pelo sessionId opaco no backend (onde access_token/refresh_token ficam cifrados).
      */
     fun handleAuthorizationIntentResult(resultCode: Int, data: Intent?) {
         if (resultCode != Activity.RESULT_OK || data == null) {
@@ -426,17 +373,16 @@ class GoogleCalendarAuthManager(
             runCatching {
                 Identity.getAuthorizationClient(appContext).getAuthorizationResultFromIntent(data)
             }.onSuccess { authResult ->
-                val directToken = authResult.accessToken?.trim().orEmpty()
-                val code = authResult.serverAuthCode?.trim().orEmpty()
-                val baseUrl = serverBaseUrlProvider().trimEnd('/')
-                when {
-                    directToken.isNotBlank() -> completeDirectAndroidConnection(directToken)
-                    code.isNotBlank() -> exchangeAuthCodeWithBackend(baseUrl, code)
-                    else -> _state.value = _state.value.copy(
+                val code = authResult.serverAuthCode
+                if (code.isNullOrBlank()) {
+                    _state.value = _state.value.copy(
                         isLoading = false,
-                        errorMessage = "O Google não retornou permissão de leitura para o Google Agenda."
+                        errorMessage = "O Google não retornou código de acesso offline para leitura do calendário."
                     )
+                    return@onSuccess
                 }
+                val baseUrl = serverBaseUrlProvider().trimEnd('/')
+                exchangeAuthCodeWithBackend(baseUrl, code)
             }.onFailure { err ->
                 val msg = if (err is ApiException && err.statusCode == CommonStatusCodes.CANCELED) {
                     "Autorização cancelada pelo usuário."
@@ -446,18 +392,6 @@ class GoogleCalendarAuthManager(
                 _state.value = _state.value.copy(isLoading = false, errorMessage = msg)
             }
         }
-    }
-
-    private fun completeDirectAndroidConnection(accessToken: String) {
-        saveDirectAccessTokenLocally(accessToken)
-        _state.value = _state.value.copy(
-            connected = true,
-            isLoading = false,
-            calendarLabel = getStoredCalendarLabel() ?: "Calendário Principal",
-            expired = false,
-            errorMessage = null
-        )
-        fetchEvents(_state.value.activeDateQuery)
     }
 
     private fun fetchPublicOAuthConfig(baseUrl: String): RemoteOAuthConfig {
@@ -471,7 +405,7 @@ class GoogleCalendarAuthManager(
                 if (!resp.isSuccessful) {
                     return@use RemoteOAuthConfig(
                         reachable = false,
-                        networkError = "Servidor retornou HTTP ${resp.code} ao verificar /api/calendar/oauth/config."
+                        networkError = "Servidor retornou HTTP ${resp.code} ao validar configuração OAuth."
                     )
                 }
                 val json = JSONObject(raw)
@@ -490,7 +424,6 @@ class GoogleCalendarAuthManager(
                     webClientIdConfigured = json.optBoolean("webClientIdConfigured", false),
                     clientSecretConfigured = json.optBoolean("clientSecretConfigured", false),
                     offlineAccessConfigured = json.optBoolean("offlineAccessConfigured", false),
-                    androidDirectAuthSupported = json.optBoolean("androidDirectAuthSupported", true),
                     missingRequirements = missing,
                     diagnosticMessage = json.optString("diagnosticMessage", "").takeIf { it.isNotBlank() }
                 )
@@ -498,18 +431,14 @@ class GoogleCalendarAuthManager(
         }.getOrElse { err ->
             RemoteOAuthConfig(
                 reachable = false,
-                networkError = "Não foi possível conectar via HTTPS a $baseUrl (${err.message})."
+                networkError = "Não foi possível conectar a $baseUrl para validar OAuth (${err.message})."
             )
         }
     }
 
     private fun exchangeAuthCodeWithBackend(baseUrl: String, authCode: String) {
-        if (!isSecureTokenTransportUrl(baseUrl)) {
-            _state.value = _state.value.copy(
-                connected = false,
-                isLoading = false,
-                errorMessage = "Transporte inseguro bloqueado: utilize servidor HTTPS."
-            )
+        if (!isSecureBaseUrl(baseUrl)) {
+            _state.value = _state.value.copy(connected = false, isLoading = false, errorMessage = "Troca OAuth recusada: HTTPS é obrigatório.")
             return
         }
         val bodyJson = JSONObject().put("code", authCode).toString()
@@ -530,7 +459,7 @@ class GoogleCalendarAuthManager(
                 if (sessionId.isBlank()) {
                     throw IllegalStateException("Sessão segura vazia retornada pelo servidor.")
                 }
-                saveSessionLocally(sessionId, label)
+                saveSessionLocally(sessionId, label, baseUrl)
                 _state.value = _state.value.copy(
                     connected = true,
                     isLoading = false,
@@ -542,7 +471,7 @@ class GoogleCalendarAuthManager(
         }.onSuccess {
             fetchEvents(_state.value.activeDateQuery)
         }.onFailure { err ->
-            Log.e(TAG, "Erro na troca do código OAuth com o servidor (${err.javaClass.simpleName})")
+            Log.e(TAG, "Erro na troca do código OAuth com o servidor", err)
             _state.value = _state.value.copy(
                 connected = false,
                 isLoading = false,
@@ -552,9 +481,8 @@ class GoogleCalendarAuthManager(
     }
 
     fun fetchEvents(dateQuery: String = "hoje") {
-        val currentSessionId = getSessionId()
-        val hasDirectToken = !getAccessToken().isNullOrBlank()
-        if (!hasDirectToken && currentSessionId.isNullOrBlank()) {
+        val sessionId = getSessionId()
+        if (sessionId.isNullOrBlank()) {
             _state.value = _state.value.copy(
                 connected = false,
                 isLoading = false,
@@ -572,105 +500,64 @@ class GoogleCalendarAuthManager(
 
         ioScope.launch {
             val baseUrl = serverBaseUrlProvider().trimEnd('/')
-            if (!isSecureTokenTransportUrl(baseUrl)) {
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    errorMessage = "Por segurança, consultas do Google Agenda exigem servidor HTTPS."
-                )
+            if (!isSecureBaseUrl(baseUrl)) {
+                _state.value = _state.value.copy(isLoading = false, errorMessage = "Consulta ao Google Agenda recusada: HTTPS é obrigatório.")
                 return@launch
             }
-
-            var accessToken = if (hasDirectToken) {
-                if (isDirectTokenExpiringSoon()) refreshDirectAccessTokenSilently() ?: getAccessToken()
-                else getAccessToken()
-            } else {
-                null
-            }
-
-            if (accessToken.isNullOrBlank() && currentSessionId.isNullOrBlank()) {
-                clearLocalSession()
-                _state.value = _state.value.copy(
-                    connected = false,
-                    isLoading = false,
-                    expired = true,
-                    events = emptyList(),
-                    errorMessage = "Sua autorização do Google Agenda expirou. Toque em 'Conectar Google Agenda' para renovar."
-                )
-                return@launch
-            }
-
             val tz = TimeZone.getDefault().id
             val encodedQ = java.net.URLEncoder.encode(dateQuery, "UTF-8")
             val encodedTz = java.net.URLEncoder.encode(tz, "UTF-8")
             val url = "$baseUrl/api/calendar/events?dateQuery=$encodedQ&timeZone=$encodedTz"
 
-            fun executeCalendarGet(bearer: String?, sessionId: String?): Pair<Int, String> {
-                val reqBuilder = Request.Builder()
+            runCatching {
+                val req = Request.Builder()
                     .url(url)
+                    .header("X-Calendar-Session-Id", sessionId)
                     .header("X-Time-Zone", tz)
                     .get()
-                if (!bearer.isNullOrBlank()) {
-                    reqBuilder.header("Authorization", "Bearer $bearer")
-                } else if (!sessionId.isNullOrBlank()) {
-                    reqBuilder.header("X-Calendar-Session-Id", sessionId)
-                }
-                return httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    resp.code to resp.body?.string().orEmpty()
-                }
-            }
+                    .build()
 
-            runCatching {
-                var (statusCode, raw) = executeCalendarGet(accessToken, currentSessionId)
-                if (statusCode == 401 && hasDirectToken) {
-                    val renewed = refreshDirectAccessTokenSilently()
-                    if (!renewed.isNullOrBlank()) {
-                        accessToken = renewed
-                        val retryResult = executeCalendarGet(renewed, currentSessionId)
-                        statusCode = retryResult.first
-                        raw = retryResult.second
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    val json = JSONObject(raw)
+                    if (!resp.isSuccessful) {
+                        val code = json.optString("code")
+                        val errMsg = json.optString("error", "Erro ao consultar agenda (HTTP ${resp.code}).")
+                        if (resp.code == 401 || code == "AUTH_EXPIRED" || code == "NOT_CONNECTED") {
+                            clearLocalSession()
+                            _state.value = _state.value.copy(
+                                connected = false,
+                                isLoading = false,
+                                expired = true,
+                                events = emptyList(),
+                                errorMessage = errMsg
+                            )
+                        } else {
+                            _state.value = _state.value.copy(
+                                isLoading = false,
+                                errorMessage = errMsg
+                            )
+                        }
+                        return@use
                     }
-                }
 
-                val json = JSONObject(raw)
-                if (statusCode !in 200..299) {
-                    val code = json.optString("code")
-                    val errMsg = json.optString("error", "Erro ao consultar agenda (HTTP $statusCode).")
-                    if (statusCode == 401 || code == "AUTH_EXPIRED" || code == "NOT_CONNECTED") {
-                        clearLocalSession()
-                        _state.value = _state.value.copy(
-                            connected = false,
-                            isLoading = false,
-                            expired = true,
-                            events = emptyList(),
-                            errorMessage = errMsg
-                        )
-                    } else {
-                        _state.value = _state.value.copy(
-                            isLoading = false,
-                            errorMessage = errMsg
-                        )
-                    }
-                    return@runCatching
+                    val items = parseEventsArray(json.optJSONArray("events"))
+                    _state.value = _state.value.copy(
+                        connected = true,
+                        isLoading = false,
+                        calendarLabel = json.optString("calendarLabel", _state.value.calendarLabel),
+                        rangeLabel = json.optString("rangeLabel", dateQuery),
+                        events = items,
+                        lastSyncedAt = json.optString("fetchedAt", ""),
+                        expired = false,
+                        errorMessage = null
+                    )
                 }
-
-                val label = json.optString("calendarLabel", _state.value.calendarLabel)
-                encryptedPrefs?.edit()?.putString(KEY_CALENDAR_LABEL, label)?.apply()
-                val items = parseEventsArray(json.optJSONArray("events"))
-                _state.value = _state.value.copy(
-                    connected = true,
-                    isLoading = false,
-                    calendarLabel = label,
-                    rangeLabel = json.optString("rangeLabel", dateQuery),
-                    events = items,
-                    lastSyncedAt = json.optString("fetchedAt", ""),
-                    expired = false,
-                    errorMessage = null
-                )
             }.onFailure { err ->
-                Log.e(TAG, "Erro ao consultar /api/calendar/events (${err.javaClass.simpleName})")
+                Log.e(TAG, "Erro ao consultar /api/calendar/events", err)
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    errorMessage = "Sem conexão segura com o servidor para ler compromissos do Google Agenda."
+                    errorMessage = "Sem conexão com o servidor para ler compromissos do Google Agenda."
                 )
             }
         }
@@ -678,21 +565,6 @@ class GoogleCalendarAuthManager(
 
     fun handleServerAuthError(code: String, message: String) {
         if (code == "NOT_CONNECTED" || code == "AUTH_EXPIRED" || code == "PERMISSION_DENIED") {
-            if (!getAccessToken().isNullOrBlank() && code == "AUTH_EXPIRED") {
-                ioScope.launch {
-                    val renewed = refreshDirectAccessTokenSilently()
-                    if (renewed.isNullOrBlank()) {
-                        clearLocalSession()
-                        _state.value = _state.value.copy(
-                            connected = false,
-                            expired = true,
-                            events = emptyList(),
-                            errorMessage = message.ifBlank { "Autorização do Google Agenda expirou. Conecte novamente." }
-                        )
-                    }
-                }
-                return
-            }
             clearLocalSession()
             _state.value = _state.value.copy(
                 connected = false,
@@ -705,25 +577,19 @@ class GoogleCalendarAuthManager(
 
     fun disconnectAndRevoke() {
         val currentSessionId = getSessionId()
-        val currentAccessToken = getAccessToken()
         clearLocalSession()
-        _state.value = CalendarConnectionState(connected = false, oauthReady = _state.value.oauthReady)
+        _state.value = CalendarConnectionState(connected = false)
 
         ioScope.launch {
             val baseUrl = serverBaseUrlProvider().trimEnd('/')
-            if (!isSecureTokenTransportUrl(baseUrl)) return@launch
-            if (!currentAccessToken.isNullOrBlank() || !currentSessionId.isNullOrBlank()) {
+            if (isSecureBaseUrl(baseUrl) && !currentSessionId.isNullOrBlank()) {
                 runCatching {
-                    val reqBuilder = Request.Builder()
+                    val req = Request.Builder()
                         .url("$baseUrl/api/calendar/oauth/revoke")
+                        .header("X-Calendar-Session-Id", currentSessionId)
                         .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    if (!currentAccessToken.isNullOrBlank()) {
-                        reqBuilder.header("Authorization", "Bearer $currentAccessToken")
-                    }
-                    if (!currentSessionId.isNullOrBlank()) {
-                        reqBuilder.header("X-Calendar-Session-Id", currentSessionId)
-                    }
-                    httpClient.newCall(reqBuilder.build()).execute().close()
+                        .build()
+                    httpClient.newCall(req).execute().close()
                 }
             }
         }

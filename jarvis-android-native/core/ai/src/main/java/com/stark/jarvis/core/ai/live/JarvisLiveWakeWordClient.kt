@@ -106,7 +106,6 @@ class JarvisLiveWakeWordClient(
     private var wakeRecognizer: SpeechRecognizer? = null
     private var wakeCallback: ((trailingText: String) -> Unit)? = null
     private var calendarSessionProvider: (() -> String?)? = null
-    private var calendarAccessTokenProvider: (() -> String?)? = null
     private var onCalendarAuthErrorCallback: ((code: String, message: String) -> Unit)? = null
     private var liveSocket: WebSocket? = null
     private var audioRecord: AudioRecord? = null
@@ -131,50 +130,49 @@ class JarvisLiveWakeWordClient(
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
 
+    var onServerBaseUrlChanged: (() -> Unit)? = null
+
     fun setCalendarSessionProvider(
         provider: () -> String?,
-        onAuthError: ((code: String, message: String) -> Unit)? = null,
-        accessTokenProvider: (() -> String?)? = null
+        onAuthError: ((code: String, message: String) -> Unit)? = null
     ) {
         calendarSessionProvider = provider
         onCalendarAuthErrorCallback = onAuthError
-        if (accessTokenProvider != null) {
-            calendarAccessTokenProvider = accessTokenProvider
-        }
     }
 
-    private fun isSecureServerTransport(baseUrl: String): Boolean =
-        baseUrl.trim().startsWith("https://", ignoreCase = true)
+    private fun isSecureServerTransport(baseUrl: String): Boolean = runCatching {
+        val uri = java.net.URI(baseUrl.trim())
+        uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() &&
+            uri.userInfo == null &&
+            uri.query == null &&
+            uri.fragment == null &&
+            (uri.port == -1 || uri.port == 443)
+    }.getOrDefault(false)
 
     fun notifyCalendarSessionUpdated() {
         val socket = liveSocket ?: return
-        val baseUrl = _serverBaseUrl.value.trimEnd('/')
-        ioScope.launch {
-            val sessionId = calendarSessionProvider?.invoke()?.trim().orEmpty()
-            val accessToken = if (isSecureServerTransport(baseUrl)) {
-                calendarAccessTokenProvider?.invoke()?.trim().orEmpty()
-            } else {
-                ""
-            }
-            val msg = JSONObject()
-                .put("type", "calendar_session")
-                .put("sessionId", sessionId)
-                .put("accessToken", accessToken)
-                .put("timeZone", TimeZone.getDefault().id)
-                .toString()
-            socket.send(msg)
-        }
+        val sessionId = calendarSessionProvider?.invoke()?.trim().orEmpty()
+        val msg = JSONObject()
+            .put("type", "calendar_session")
+            .put("sessionId", sessionId)
+            .put("timeZone", TimeZone.getDefault().id)
+            .toString()
+        socket.send(msg)
     }
 
     private val wakeRegex = Regex("\\b(jarvis|jarves|jervis|jávis|ei jarvis|oi jarvis)\\b", RegexOption.IGNORE_CASE)
     private val exitRegex = Regex("\\b(obrigado[,\\s]+jarvis|encerrar|pode\\s+descansar|tchau[,\\s]+jarvis)\\b", RegexOption.IGNORE_CASE)
 
-    fun updateServerBaseUrl(url: String) {
+    fun updateServerBaseUrl(url: String): Boolean {
         val clean = url.trim().trimEnd('/')
-        if (clean.startsWith("http://") || clean.startsWith("https://")) {
-            prefs.edit().putString(KEY_SERVER_URL, clean).apply()
-            _serverBaseUrl.value = clean
-        }
+        if (!isSecureServerTransport(clean)) return false
+        if (clean == _serverBaseUrl.value.trimEnd('/')) return true
+        prefs.edit().putString(KEY_SERVER_URL, clean).apply()
+        _serverBaseUrl.value = clean
+        // Calendar sessions are bound to their original server; consumers re-check the binding.
+        onServerBaseUrlChanged?.invoke()
+        return true
     }
 
     fun hasRecordPermission(): Boolean =
@@ -227,7 +225,7 @@ class JarvisLiveWakeWordClient(
                             mainHandler.postDelayed({ restartWakeListening() }, delayMs)
                         }
                     }
-                    override fun onPartialResults(partialResults: Bundle?) = inspectBundle(partialResults)
+                    override fun onPartialResults(partialResults: Bundle?) { /* aguarda resultado final para preservar o comando após a palavra-chave */ }
                     override fun onResults(results: Bundle?) {
                         inspectBundle(results)
                         if (_state.value == LiveVoiceState.AWAITING_WAKE && _wakeStandbyEnabled.value) {
@@ -294,6 +292,7 @@ class JarvisLiveWakeWordClient(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         runCatching {
             wakeRecognizer?.startListening(intent)
@@ -343,11 +342,14 @@ class JarvisLiveWakeWordClient(
         _state.value = if (isReconnect) LiveVoiceState.RECONNECTING else LiveVoiceState.CONNECTING
 
         val baseUrl = _serverBaseUrl.value.trimEnd('/')
+        if (!isSecureServerTransport(baseUrl)) {
+            _errorMessage.value = "Conexão remota recusada: configure um endereço HTTPS válido, sem credenciais na URL."
+            _state.value = LiveVoiceState.ERROR
+            return
+        }
         val tokenEndpoint = "$baseUrl/api/jarvis/live-token"
         val timeZoneId = TimeZone.getDefault().id
-        val secureTransport = isSecureServerTransport(baseUrl)
-        val calendarSessionId = if (secureTransport) calendarSessionProvider?.invoke()?.trim().orEmpty() else ""
-        val calendarAccessToken = if (secureTransport) calendarAccessTokenProvider?.invoke()?.trim().orEmpty() else ""
+        val calendarSessionId = calendarSessionProvider?.invoke()?.trim().orEmpty()
 
         val jsonPayload = JSONObject()
             .put("persona", persona)
@@ -355,9 +357,6 @@ class JarvisLiveWakeWordClient(
             .put("timeZone", timeZoneId)
         if (calendarSessionId.isNotEmpty()) {
             jsonPayload.put("calendarSessionId", calendarSessionId)
-        }
-        if (calendarAccessToken.isNotEmpty()) {
-            jsonPayload.put("calendarAccessToken", calendarAccessToken)
         }
         val jsonBody = jsonPayload.toString()
 
@@ -368,9 +367,6 @@ class JarvisLiveWakeWordClient(
                 .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             if (calendarSessionId.isNotEmpty()) {
                 reqBuilder.header("X-Calendar-Session-Id", calendarSessionId)
-            }
-            if (calendarAccessToken.isNotEmpty()) {
-                reqBuilder.header("Authorization", "Bearer $calendarAccessToken")
             }
             val req = reqBuilder.build()
             httpClient.newCall(req).execute().use { resp ->
@@ -424,16 +420,19 @@ class JarvisLiveWakeWordClient(
         _errorMessage.value = null
         _state.value = LiveVoiceState.CONNECTING
 
-        val wsUrl = _serverBaseUrl.value.trimEnd('/')
-            .replace("https://", "wss://")
-            .replace("http://", "ws://") +
-            "/api/jarvis/live-ws?token=$ephemeralToken"
+        val secureBase = _serverBaseUrl.value.trimEnd('/')
+        if (!isSecureServerTransport(secureBase)) {
+            _errorMessage.value = "Conexão remota recusada: o servidor deve usar HTTPS/WSS."
+            _state.value = LiveVoiceState.ERROR
+            return
+        }
+        val wsUrl = secureBase.replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "wss://") + "/api/jarvis/live-ws"
 
         initAudioTrack24k()
         startPlaybackConsumerLoop()
 
-        val req = Request.Builder().url(wsUrl).build()
-        Log.i(TAG, "[JARVIS-LIVE] Conectando WebSocket em $wsUrl (externalMic=$useExternalMicFeed)")
+        val req = Request.Builder().url(wsUrl).header("Authorization", "Bearer $ephemeralToken").build()
+        Log.i(TAG, "[JARVIS-LIVE] Conectando WebSocket ao endpoint seguro (externalMic=$useExternalMicFeed)")
 
         liveSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {

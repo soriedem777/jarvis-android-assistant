@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.stark.jarvis.JarvisApplication
 import com.stark.jarvis.core.ai.AIEngine
 import com.stark.jarvis.core.ai.live.JarvisLiveWakeWordClient
 import com.stark.jarvis.core.ai.live.LiveVoiceState
@@ -147,27 +148,7 @@ fun KartikHomeScreen(
     var permissionNotice by remember { mutableStateOf<String?>(null) }
     var isCompactMode by remember { mutableStateOf(false) }
     var quickCommand by remember { mutableStateOf("") }
-    var lastReply by remember { mutableStateOf("Às suas ordens, senhor. Toque em 'Ativar por Jarvis' ou 'Conversar ao Vivo' para iniciar.") }
-    var isImportingModel by remember { mutableStateOf(false) }
-    var modelImportMessage by remember { mutableStateOf<String?>(null) }
-
-    val modelPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                isImportingModel = true
-                modelImportMessage = "Importando modelo Gemma..."
-                val result = runCatching { aiEngine.importModel(uri) }
-                isImportingModel = false
-                modelImportMessage = if (result.getOrDefault(false)) {
-                    "Modelo Gemma importado com sucesso."
-                } else {
-                    "Falha ao importar: ${result.exceptionOrNull()?.message ?: "verifique o arquivo selecionado."}"
-                }
-            }
-        }
-    }
+    var lastReply by remember { mutableStateOf("Às suas ordens, senhor. Toque em 'Ativar por Jarvis' para usar o Gemma local. O modo remoto é opcional.") }
 
     val calendarConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -448,7 +429,7 @@ fun KartikHomeScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Conversar ao Vivo", color = JarvisDarkBg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Modo remoto", color = JarvisDarkBg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -595,11 +576,10 @@ fun KartikHomeScreen(
                             liveClient.sendTextTurn(prompt)
                         } else {
                             scope.launch {
-                                val reply = aiEngine.processIntent(prompt)
-                                lastReply = reply.replyText
-                                if (voiceConfig.autoSpeak) {
-                                    voiceEngine.speak(reply.replyText)
-                                }
+                                val app = context.applicationContext as JarvisApplication
+                                val reply = app.agentCoordinator.respond(prompt)
+                                lastReply = reply
+                                if (voiceConfig.autoSpeak) voiceEngine.speak(reply)
                             }
                         }
                     }
@@ -623,7 +603,11 @@ fun KartikHomeScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
-                                modelPickerLauncher.launch(arrayOf("*/*"))
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                }
+                                runCatching { context.startActivity(intent) }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = JarvisDarkBg),
                             modifier = Modifier.weight(1f)
@@ -652,19 +636,6 @@ fun KartikHomeScreen(
                         }
                     }
 
-                    if (isImportingModel) {
-                        Text(
-                            "Importando modelo Gemma... Aguarde.",
-                            color = JarvisCyan,
-                            fontSize = 12.sp
-                        )
-                    } else if (modelImportMessage != null) {
-                        Text(
-                            modelImportMessage!!,
-                            color = JarvisCyan,
-                            fontSize = 12.sp
-                        )
-                    }
                     Text(
                         text = if (installedApps.isNotEmpty()) {
                             "Apps instalados detectados: " + installedApps.joinToString(", ") { it.first }

@@ -15,6 +15,7 @@ class AndroidNeuralVoiceEngine(
 
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var isTtsReady = false
+    private val completionCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
 
     private val _currentConfig = MutableStateFlow(initialConfig)
     override val currentConfig: StateFlow<VoiceConfig> = _currentConfig.asStateFlow()
@@ -37,9 +38,11 @@ class AndroidNeuralVoiceEngine(
                 }
                 override fun onDone(utteranceId: String?) {
                     _isSpeaking.value = false
+                    completionCallbacks.remove(utteranceId)?.invoke()
                 }
                 override fun onError(utteranceId: String?) {
                     _isSpeaking.value = false
+                    completionCallbacks.remove(utteranceId)
                 }
             })
         }
@@ -58,16 +61,21 @@ class AndroidNeuralVoiceEngine(
     override fun speak(text: String, onComplete: (() -> Unit)?) {
         if (!isTtsReady || text.isBlank()) return
         val utteranceId = "jarvis_voice_${System.currentTimeMillis()}"
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (onComplete != null) completionCallbacks[utteranceId] = onComplete
+        val params = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, _currentConfig.value.volume.coerceIn(0f, 1f)) }
+        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        if (result == TextToSpeech.ERROR) completionCallbacks.remove(utteranceId)
     }
 
     override fun stop() {
         tts?.stop()
+        completionCallbacks.clear()
         _isSpeaking.value = false
     }
 
     override fun shutdown() {
         stop()
+        completionCallbacks.clear()
         tts?.shutdown()
     }
 }

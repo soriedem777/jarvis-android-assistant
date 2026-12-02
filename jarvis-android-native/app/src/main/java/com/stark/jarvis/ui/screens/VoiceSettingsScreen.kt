@@ -181,9 +181,9 @@ fun VoiceSettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(text = "ENDEREÇO DO SERVIDOR GEMINI LIVE", color = JarvisCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(text = "ENDEREÇO DO MODO REMOTO GEMINI LIVE (OPCIONAL)", color = JarvisCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
-                        text = "Nenhuma chave de API fica armazenada no Android. A autenticação usa token temporário emitido por este servidor.",
+                        text = "O Gemma local continua sendo o cérebro principal. Este endpoint é apenas para o modo remoto opcional; exige HTTPS e um backend atualizado para autenticação por cabeçalho.",
                         color = Color.LightGray,
                         fontSize = 11.sp
                     )
@@ -198,15 +198,16 @@ fun VoiceSettingsScreen(
                     )
                     Button(
                         onClick = {
-                            liveClient.updateServerBaseUrl(serverUrlInput)
-                            serverSavedFeedback = true
+                            serverSavedFeedback = liveClient.updateServerBaseUrl(serverUrlInput)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
                     ) {
                         Text("Salvar Endpoint", color = JarvisDarkBg, fontWeight = FontWeight.Bold)
                     }
                     if (serverSavedFeedback) {
-                        Text("Servidor atualizado com sucesso.", color = Color(0xFF34D399), fontSize = 11.sp)
+                        Text("Servidor HTTPS validado e atualizado. A sessão antiga do Google Agenda não será reutilizada neste endereço.", color = Color(0xFF34D399), fontSize = 11.sp)
+                    } else {
+                        Text("Informe um endereço HTTPS válido, sem usuário, senha, query ou fragmento.", color = Color.Gray, fontSize = 10.sp)
                     }
                 }
             }

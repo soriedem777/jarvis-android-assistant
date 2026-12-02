@@ -374,14 +374,35 @@ class JarvisForegroundService : Service() {
         val client = liveClient
         if (client != null) {
             client.startWakeStandby { trailing ->
-                Log.i(TAG, "Palavra-chave 'Jarvis' acionada no ForegroundService (trailing='$trailing').")
-                startLiveModeInsideService(trailing.takeIf { it.isNotBlank() })
+                Log.i(TAG, "Palavra-chave 'Jarvis' acionada; roteando para Gemma local.")
+                handleLocalGemmaWakeCommand(trailing)
             }
         } else {
             microphoneChannel.start(serviceScope)
         }
         publishState()
         refreshNotification()
+    }
+
+
+    private fun handleLocalGemmaWakeCommand(trailingText: String) {
+        val app = applicationContext as? JarvisApplication ?: return
+        val command = trailingText.trim()
+        if (command.isBlank()) {
+            app.voiceEngine.speak("Estou aqui. Diga Jarvis seguido do seu comando, por exemplo: Jarvis, leia a tela.") {
+                if (hasRecordAudioPermission()) liveClient?.startWakeStandby { next -> handleLocalGemmaWakeCommand(next) }
+            }
+            return
+        }
+        serviceScope.launch {
+            val answer = runCatching { app.agentCoordinator.respond(command) }
+                .getOrElse { "O processamento local encontrou uma falha: ${it.message ?: "erro desconhecido"}." }
+            app.voiceEngine.speak(answer) {
+                if (hasRecordAudioPermission()) liveClient?.startWakeStandby { next -> handleLocalGemmaWakeCommand(next) }
+            }
+            publishState(customStatus = "Resposta processada pelo Gemma local")
+            refreshNotification()
+        }
     }
 
     private fun startLiveModeInsideService(initialPrompt: String?) {
@@ -521,7 +542,7 @@ class JarvisForegroundService : Service() {
             !hasMic -> "Vigília limitada · Microfone não autorizado"
             muted -> "Microfone silenciado pelo usuário"
             liveState == LiveVoiceState.AWAITING_WAKE -> "Aguardando palavra-chave 'Jarvis'"
-            liveState == LiveVoiceState.CONNECTING -> "Autenticando sessão Gemini Live..."
+            liveState == LiveVoiceState.CONNECTING -> "Autenticando modo remoto Gemini Live..."
             liveState == LiveVoiceState.LISTENING -> "Ouvindo você (PCM 16 kHz)"
             liveState == LiveVoiceState.PROCESSING -> "Processando resposta..."
             liveState == LiveVoiceState.SPEAKING -> "JARVIS falando (Voz PT-BR)"
