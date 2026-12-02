@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="accessibility_service_desc">Permite ao JARVIS ler e interpretar o contexto da tela para sugerir respostas e ações úteis.</string>
+    <string name="foreground_channel_name">JARVIS Vigília em Segundo Plano</string>
+    <string name="foreground_channel_desc">Mantém o assistente ativo com notificação persistente e canal de áudio dedicado para o microfone.</string>
+    <string name="foreground_notif_title">J.A.R.V.I.S. — Assistente Ativo</string>
+    <string name="foreground_action_mute">Silenciar Mic</string>
+    <string name="foreground_action_unmute">Ativar Mic</string>
+    <string name="foreground_action_talk">Conversar</string>
+    <string name="foreground_action_interrupt">Interromper</string>
+    <string name="foreground_action_stop">Encerrar</string>
+</resources>
