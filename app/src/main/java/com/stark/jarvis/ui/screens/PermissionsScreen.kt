@@ -128,13 +128,6 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
                 ) { Text("Importar arquivo Gemma (.bin)", color = Color.Black, fontWeight = FontWeight.Bold) }
-                Text("O arquivo é escolhido por você e copiado para o armazenamento privado do aplicativo. Nenhuma chave ou serviço em nuvem é usado para essa importação.", color = Color.Gray, fontSize = 10.sp)
-                modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
-                Text(
-                    app.gemmaEngine.getModelFileDiagnostics(),
-                    color = Color.LightGray,
-                    fontSize = 9.sp
-                )
                 OutlinedButton(
                     onClick = {
                         scope.launch {
@@ -152,6 +145,14 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Testar carregamento do Gemma") }
+                Text("O arquivo é escolhido por você e copiado para o armazenamento privado do aplicativo. Nenhuma chave ou serviço em nuvem é usado para essa importação.", color = Color.Gray, fontSize = 10.sp)
+                modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
+                Text("Backend de teste: CPU (OpenCL/GPU desativado para evitar a falha do driver deste aparelho).", color = Color.Gray, fontSize = 10.sp)
+                Text(
+                    app.gemmaEngine.getModelFileDiagnostics(),
+                    color = Color.LightGray,
+                    fontSize = 9.sp
+                )
             }
         }
         LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {

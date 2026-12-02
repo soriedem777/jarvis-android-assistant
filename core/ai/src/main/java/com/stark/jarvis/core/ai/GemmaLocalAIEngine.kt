@@ -76,9 +76,13 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
         }
         currentStatus = ModelStatus.Loading
         return try {
+            // CPU backend avoids the Qualcomm OpenCL loader that failed on this device
+            // (undefined symbol: clSetPerfHintQCOM). GPU can be re-enabled only after
+            // validating the device driver and a GPU-compatible model build.
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(file.absolutePath)
                 .setMaxTokens(config.maxTokens)
+                .setPreferredBackend(LlmInference.Backend.CPU)
                 .setResultListener { _, _ -> }
                 .build()
             llmInference = LlmInference.createFromOptions(context, options)
