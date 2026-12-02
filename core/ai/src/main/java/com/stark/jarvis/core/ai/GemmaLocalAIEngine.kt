@@ -25,8 +25,31 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
 
     init { checkModelInstallation() }
     private fun checkModelInstallation() {
-        val f = getModelFile()
-        currentStatus = if (f.isFile && f.length() > 1024 * 1024) ModelStatus.Ready else ModelStatus.NotInstalled
+        val file = getModelFile()
+        currentStatus = when {
+            !file.exists() -> ModelStatus.NotInstalled
+            !file.isFile -> ModelStatus.Error("O caminho do modelo existe, mas não é um arquivo regular: ${file.absolutePath}")
+            file.length() <= MIN_MODEL_BYTES -> ModelStatus.Error("O arquivo existe, mas é pequeno demais (${file.length()} bytes). Esperado: um modelo maior que 1 MiB.")
+            else -> ModelStatus.Ready
+        }
+    }
+
+    /** Informações locais para diagnóstico; não expõe conteúdo do modelo. */
+    fun getModelFileDiagnostics(): String {
+        val file = getModelFile()
+        return "Caminho: ${file.absolutePath}\n" +
+            "Existe: ${file.exists()}\n" +
+            "É arquivo: ${file.isFile}\n" +
+            "Tamanho: ${if (file.exists()) file.length() else 0L} bytes\n" +
+            "Carregado na RAM: ${llmInference != null}\n" +
+            "Status: ${statusDescription(currentStatus)}"
+    }
+
+    private fun statusDescription(status: ModelStatus): String = when (status) {
+        ModelStatus.Ready -> "Arquivo presente; carregamento ainda não necessariamente testado"
+        ModelStatus.Loading -> "Carregando"
+        ModelStatus.NotInstalled -> "Arquivo ausente"
+        is ModelStatus.Error -> "Erro: ${status.message}"
     }
     fun getModelFile(): File {
         val dir = File(context.filesDir, "models/gemma")
@@ -35,18 +58,44 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
     }
 
     @Synchronized override fun loadIntoRam(): Boolean {
-        if (llmInference != null) return true
+        if (llmInference != null) {
+            currentStatus = ModelStatus.Ready
+            return true
+        }
         val file = getModelFile()
-        if (!file.isFile || file.length() <= 1024 * 1024) { currentStatus = ModelStatus.NotInstalled; return false }
+        if (!file.exists()) {
+            currentStatus = ModelStatus.NotInstalled
+            return false
+        }
+        if (!file.isFile || file.length() <= MIN_MODEL_BYTES) {
+            currentStatus = ModelStatus.Error(
+                "Arquivo Gemma inválido ou incompleto. caminho=${file.absolutePath}; " +
+                    "isFile=${file.isFile}; tamanho=${file.length()} bytes"
+            )
+            return false
+        }
         currentStatus = ModelStatus.Loading
         return try {
-            val options = LlmInference.LlmInferenceOptions.builder().setModelPath(file.absolutePath)
-                .setMaxTokens(config.maxTokens).setResultListener { _, _ -> }.build()
+            val options = LlmInference.LlmInferenceOptions.builder()
+                .setModelPath(file.absolutePath)
+                .setMaxTokens(config.maxTokens)
+                .setResultListener { _, _ -> }
+                .build()
             llmInference = LlmInference.createFromOptions(context, options)
             currentStatus = ModelStatus.Ready
             true
+        } catch (oom: OutOfMemoryError) {
+            currentStatus = ModelStatus.Error(
+                "Memória insuficiente para carregar o Gemma (${file.length()} bytes). " +
+                    "Feche outros aplicativos e tente novamente. Detalhe: ${oom.message ?: "OutOfMemoryError"}"
+            )
+            false
         } catch (e: Exception) {
-            currentStatus = ModelStatus.Error(e.message ?: "Erro ao carregar Gemma")
+            currentStatus = ModelStatus.Error(
+                "MediaPipe não conseguiu inicializar o modelo. " +
+                    "Tipo=${e.javaClass.simpleName}; arquivo=${file.name}; " +
+                    "tamanho=${file.length()} bytes; detalhe=${e.message ?: "sem mensagem"}"
+            )
             false
         }
     }
@@ -54,16 +103,26 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
     @Synchronized override fun unloadFromRam() {
         runCatching { llmInference?.close() }
         llmInference = null
-        currentStatus = if (getModelFile().isFile) ModelStatus.Ready else ModelStatus.NotInstalled
+        checkModelInstallation()
     }
 
     override suspend fun processIntent(userPrompt: String, screenContext: String?, persistentMemories: List<String>): IntentResponse =
         inferenceMutex.withLock {
           withContext(Dispatchers.Default) {
             val start = System.currentTimeMillis()
-            if (llmInference == null && !loadIntoRam()) return@withContext IntentResponse(
-                replyText = "O modelo Gemma 2B ainda não está instalado. Coloque ${config.modelType.fileName} na pasta privada de modelos do JARVIS para habilitar a inteligência local.",
-                confidence = 0f, executionTimeMs = System.currentTimeMillis() - start)
+            if (llmInference == null && !loadIntoRam()) {
+                val explanation = when (val status = currentStatus) {
+                    ModelStatus.NotInstalled -> "O arquivo ${config.modelType.fileName} não foi encontrado no armazenamento privado do JARVIS. Importe-o pela Central de Permissões."
+                    ModelStatus.Loading -> "O Gemma ainda está sendo carregado. Tente novamente em instantes."
+                    ModelStatus.Ready -> "O arquivo Gemma existe, mas não foi possível concluir a inicialização. Consulte o diagnóstico do modelo."
+                    is ModelStatus.Error -> "O arquivo Gemma foi encontrado, mas falhou ao carregar. ${status.message}"
+                }
+                return@withContext IntentResponse(
+                    replyText = explanation,
+                    confidence = 0f,
+                    executionTimeMs = System.currentTimeMillis() - start
+                )
+            }
             val safeScreen = screenContext?.take(12_000)
             val prompt = contextManager.buildGemmaPrompt(userPrompt, safeScreen, persistentMemories.take(8))
             val response = try {

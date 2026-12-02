@@ -35,6 +35,8 @@ import com.stark.jarvis.service.JarvisForegroundViewModel
 import com.stark.jarvis.ui.theme.JarvisCyan
 import com.stark.jarvis.ui.theme.JarvisSurface
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class PermissionItem(val id: String, val name: String, val description: String, val isEnabled: Boolean)
 
@@ -128,6 +130,28 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                 ) { Text("Importar arquivo Gemma (.bin)", color = Color.Black, fontWeight = FontWeight.Bold) }
                 Text("O arquivo é escolhido por você e copiado para o armazenamento privado do aplicativo. Nenhuma chave ou serviço em nuvem é usado para essa importação.", color = Color.Gray, fontSize = 10.sp)
                 modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
+                Text(
+                    app.gemmaEngine.getModelFileDiagnostics(),
+                    color = Color.LightGray,
+                    fontSize = 9.sp
+                )
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            modelMessage = "Testando o carregamento real do Gemma no MediaPipe…"
+                            val loaded = withContext(Dispatchers.IO) { app.gemmaEngine.loadIntoRam() }
+                            modelStatus = app.gemmaEngine.currentStatus
+                            modelMessage = if (loaded) {
+                                "SUCESSO: MediaPipe carregou o Gemma na memória. Faça um teste na aba Conversa."
+                            } else {
+                                val detail = (app.gemmaEngine.currentStatus as? ModelStatus.Error)?.message
+                                    ?: "Arquivo não encontrado no armazenamento privado."
+                                "FALHA NO CARREGAMENTO: $detail"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Testar carregamento do Gemma") }
             }
         }
         LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
