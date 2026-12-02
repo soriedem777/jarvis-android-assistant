@@ -13,6 +13,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -105,6 +106,28 @@ class JarvisLiveWakeWordClient(
 
     private var wakeRecognizer: SpeechRecognizer? = null
     private var wakeCallback: ((trailingText: String) -> Unit)? = null
+    private var wakeRetryAttempt = 0
+    private val wakeRestartRunnable = Runnable {
+        if (_wakeStandbyEnabled.value &&
+            _state.value == LiveVoiceState.AWAITING_WAKE
+        ) {
+            restartWakeListening()
+        }
+    }
+
+    private fun scheduleWakeRestart(baseDelayMs: Long = 450L) {
+        if (!_wakeStandbyEnabled.value ||
+            _state.value != LiveVoiceState.AWAITING_WAKE
+        ) return
+
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeRetryAttempt = (wakeRetryAttempt + 1).coerceAtMost(5)
+        val backoff = baseDelayMs * (1L shl (wakeRetryAttempt - 1))
+        val delayMs = backoff.coerceAtMost(8000L)
+
+        Log.w(TAG, "[JARVIS-WAKE] Nova tentativa em ${delayMs}ms.")
+        mainHandler.postDelayed(wakeRestartRunnable, delayMs)
+    }
     private var calendarSessionProvider: (() -> String?)? = null
     private var onCalendarAuthErrorCallback: ((code: String, message: String) -> Unit)? = null
     private var liveSocket: WebSocket? = null
@@ -179,20 +202,26 @@ class JarvisLiveWakeWordClient(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun startWakeStandby(onWakeWordDetected: ((trailingText: String) -> Unit)? = null) {
+    fun startWakeStandby(
+        onWakeWordDetected: ((trailingText: String) -> Unit)? = null,
+        preserveRetryCount: Boolean = false
+    ) {
         if (!hasRecordPermission()) {
             _errorMessage.value = "Permissão RECORD_AUDIO não concedida."
             _state.value = LiveVoiceState.ERROR
             Log.e(TAG, "[JARVIS-WAKE] RECORD_AUDIO negado.")
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            _errorMessage.value = "Serviço de reconhecimento de voz indisponível neste aparelho."
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            _errorMessage.value = "Reconhecimento de voz estritamente local indisponível neste aparelho."
             _state.value = LiveVoiceState.ERROR
-            Log.e(TAG, "[JARVIS-WAKE] SpeechRecognizer indisponível.")
+            Log.e(TAG, "[JARVIS-WAKE] Reconhecimento local indisponível.")
             return
         }
 
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        if (!preserveRetryCount) wakeRetryAttempt = 0
         wakeCallback = onWakeWordDetected
         _wakeStandbyEnabled.value = true
         stopLiveSession(keepStandbyState = true)
@@ -201,11 +230,17 @@ class JarvisLiveWakeWordClient(
 
         mainHandler.post {
             runCatching {
-                wakeRecognizer?.destroy()
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+                val previousRecognizer = wakeRecognizer
+                wakeRecognizer = null
+                runCatching { previousRecognizer?.cancel() }
+                runCatching { previousRecognizer?.destroy() }
+                // Reconhecimento estritamente local.
+                val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
                 wakeRecognizer = recognizer
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        wakeRetryAttempt = 0
+                        _errorMessage.value = null
                         Log.i(TAG, "[JARVIS-WAKE] SpeechRecognizer pronto para vigília.")
                     }
                     override fun onBeginningOfSpeech() {}
@@ -222,14 +257,15 @@ class JarvisLiveWakeWordClient(
                         }
                         if (_state.value == LiveVoiceState.AWAITING_WAKE && _wakeStandbyEnabled.value) {
                             val delayMs = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000L else 450L
-                            mainHandler.postDelayed({ restartWakeListening() }, delayMs)
+                            scheduleWakeRestart(delayMs)
                         }
                     }
                     override fun onPartialResults(partialResults: Bundle?) { /* aguarda resultado final para preservar o comando após a palavra-chave */ }
                     override fun onResults(results: Bundle?) {
                         inspectBundle(results)
                         if (_state.value == LiveVoiceState.AWAITING_WAKE && _wakeStandbyEnabled.value) {
-                            mainHandler.postDelayed({ restartWakeListening() }, 300L)
+                            wakeRetryAttempt = 0
+                            scheduleWakeRestart(300L)
                         }
                     }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -237,14 +273,18 @@ class JarvisLiveWakeWordClient(
                 restartWakeListening()
             }.onFailure { err ->
                 Log.e(TAG, "[JARVIS-WAKE] Erro ao inicializar SpeechRecognizer", err)
-                _errorMessage.value = "Não foi possível iniciar reconhecimento da palavra 'Jarvis': ${err.message}"
-                _state.value = LiveVoiceState.ERROR
+                wakeRecognizer = null
+                _errorMessage.value = "Falha ao inicializar reconhecimento local: ${err.message}"
+                _state.value = LiveVoiceState.AWAITING_WAKE
+                scheduleWakeRestart(1000L)
             }
         }
     }
 
     fun stopWakeStandby(resetStateIfAwaiting: Boolean = true) {
         _wakeStandbyEnabled.value = false
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeRetryAttempt = 0
         mainHandler.post {
             runCatching {
                 wakeRecognizer?.cancel()
@@ -288,6 +328,14 @@ class JarvisLiveWakeWordClient(
 
     private fun restartWakeListening() {
         if (_state.value != LiveVoiceState.AWAITING_WAKE || !_wakeStandbyEnabled.value) return
+
+        val recognizer = wakeRecognizer
+        if (recognizer == null) {
+            Log.w(TAG, "[JARVIS-WAKE] Reconhecedor nulo; reinicializando vigília.")
+            startWakeStandby(wakeCallback, preserveRetryCount = true)
+            return
+        }
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
@@ -295,10 +343,11 @@ class JarvisLiveWakeWordClient(
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         runCatching {
-            wakeRecognizer?.startListening(intent)
+            recognizer.startListening(intent)
         }.onFailure { err ->
             Log.e(TAG, "[JARVIS-WAKE] Falha ao reiniciar SpeechRecognizer", err)
-            _errorMessage.value = "Falha ao reiniciar escuta da palavra-chave: ${err.message}"
+            _errorMessage.value = "Falha ao reiniciar escuta local: ${err.message}"
+            scheduleWakeRestart(1000L)
         }
     }
 
