@@ -30,10 +30,8 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: 14742923
-          packages: |
-            platform-tools
-            ndk;27.2.12479018
-            cmake;3.22.1
+          packages: 'platform-tools ndk;27.2.12479018 cmake;3.22.1'
+
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
