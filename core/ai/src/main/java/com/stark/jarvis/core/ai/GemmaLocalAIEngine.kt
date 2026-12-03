@@ -130,7 +130,7 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
     @Synchronized override fun unloadFromRam() {
         runCatching { llmInference?.close() }
         llmInference = null
-        checkModelInstallation()
+        refreshModelStatus()
     }
 
     override suspend fun processIntent(userPrompt: String, screenContext: String?, persistentMemories: List<String>): IntentResponse =
