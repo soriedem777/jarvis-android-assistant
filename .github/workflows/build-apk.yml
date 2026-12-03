@@ -14,10 +14,6 @@ jobs:
   build:
     name: Test and build JARVIS Android
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: jarvis-android-native
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
