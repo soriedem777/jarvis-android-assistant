@@ -46,20 +46,22 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
         val parent = file.parentFile
         val temp = File(parent, file.name + ".importing")
         val backup = File(parent, file.name + ".previous")
-        return "Destino esperado: ${file.absolutePath}\n" +
-            "Diretório existe: ${parent?.isDirectory == true}\n" +
-            "Diretório gravável: ${parent?.canWrite() == true}\n" +
-            "Arquivo existe: ${file.exists()}\n" +
-            "É arquivo regular: ${file.isFile}\n" +
-            "Tamanho final: ${if (file.isFile) file.length() else 0L} bytes\n" +
-            "Temporário pendente: ${temp.exists()} (${if (temp.exists()) temp.length() else 0L} bytes)\n" +
-            "Backup anterior: ${backup.exists()}\n" +
-            "Carregado na RAM: ${llmInference != null}\n" +
+        return "Destino esperado: ${file.absolutePath}\\n" +
+            "Diretório existe: ${parent?.isDirectory == true}\\n" +
+            "Diretório gravável: ${parent?.canWrite() == true}\\n" +
+            "Arquivo existe: ${file.exists()}\\n" +
+            "É arquivo regular: ${file.isFile}\\n" +
+            "Tamanho final: ${if (file.isFile) file.length() else 0L} bytes\\n" +
+            "Temporário pendente: ${temp.exists()} (${if (temp.exists()) temp.length() else 0L} bytes)\\n" +
+            "Backup anterior: ${backup.exists()}\\n" +
+            "Carregado na RAM: ${llmInference != null}\\n" +
             "Status: ${statusDescription(currentStatus)}"
     }
 
     private fun statusDescription(status: ModelStatus): String = when (status) {
         ModelStatus.Ready -> "Arquivo presente; carregamento ainda não necessariamente testado"
+        ModelStatus.Loaded -> "Modelo carregado na memória"
+        ModelStatus.Downloading -> "Download do modelo em andamento"
         ModelStatus.Loading -> "Carregando"
         ModelStatus.NotInstalled -> "Arquivo ausente"
         is ModelStatus.Error -> "Erro: ${status.message}"
@@ -140,7 +142,9 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
             if (llmInference == null && !loadIntoRam()) {
                 val explanation = when (val status = currentStatus) {
                     ModelStatus.NotInstalled -> "O arquivo ${config.modelType.fileName} não foi encontrado no armazenamento privado do JARVIS. Importe-o pela Central de Permissões."
+                    ModelStatus.Downloading -> "O modelo ainda está sendo importado ou baixado. Tente novamente em instantes."
                     ModelStatus.Loading -> "O Gemma ainda está sendo carregado. Tente novamente em instantes."
+                    ModelStatus.Loaded -> "O Gemma já está carregado na memória, mas a inferência não pôde ser iniciada. Tente novamente."
                     ModelStatus.Ready -> "O arquivo Gemma existe, mas não foi possível concluir a inicialização. Consulte o diagnóstico do modelo."
                     is ModelStatus.Error -> "O arquivo Gemma foi encontrado, mas falhou ao carregar. ${status.message}"
                 }
