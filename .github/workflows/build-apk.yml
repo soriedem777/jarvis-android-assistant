@@ -2,7 +2,7 @@ name: JARVIS Android CI
 
 on:
   push:
-    branches: [ "main", "develop", "feat/**" ]
+    branches: [ "main", "develop", "feat/**", "gemma-teste-final-10.0" ]
   pull_request:
     branches: [ "main", "develop" ]
   workflow_dispatch:
