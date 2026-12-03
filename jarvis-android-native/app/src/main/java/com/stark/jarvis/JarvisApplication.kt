@@ -3,7 +3,7 @@ package com.stark.jarvis
 import android.app.Application
 import androidx.room.Room
 import com.stark.jarvis.core.ai.AIEngine
-import com.stark.jarvis.core.ai.GemmaLocalAIEngine
+import com.stark.jarvis.core.ai.LlamaCppAIEngine
 import com.stark.jarvis.core.ai.live.JarvisLiveWakeWordClient
 import com.stark.jarvis.core.ai.voice.AndroidNeuralVoiceEngine
 import com.stark.jarvis.core.ai.voice.JarvisVoiceEngine
@@ -18,7 +18,7 @@ class JarvisApplication : Application() {
     lateinit var aiEngine: AIEngine
         private set
 
-    lateinit var gemmaEngine: GemmaLocalAIEngine
+    lateinit var llamaEngine: LlamaCppAIEngine
         private set
 
     lateinit var voiceEngine: JarvisVoiceEngine
@@ -47,8 +47,8 @@ class JarvisApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        gemmaEngine = GemmaLocalAIEngine(applicationContext)
-        aiEngine = gemmaEngine
+        llamaEngine = LlamaCppAIEngine(applicationContext)
+        aiEngine = llamaEngine
         voiceEngine = AndroidNeuralVoiceEngine(applicationContext)
         liveClient = JarvisLiveWakeWordClient(applicationContext)
         authorizationManager = AuthorizationManager()
