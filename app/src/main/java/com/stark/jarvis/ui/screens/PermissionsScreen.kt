@@ -52,17 +52,31 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
     val scope = rememberCoroutineScope()
     var modelStatus by remember { mutableStateOf(app.gemmaEngine.currentStatus) }
     var modelMessage by remember { mutableStateOf<String?>(null) }
+    var modelDiagnostics by remember { mutableStateOf(app.gemmaEngine.getModelFileDiagnostics()) }
+
+    fun refreshModelDisplay() {
+        modelStatus = app.gemmaEngine.refreshModelStatus()
+        modelDiagnostics = app.gemmaEngine.getModelFileDiagnostics()
+    }
+
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            modelMessage = "Importando o modelo para a pasta privada do JARVIS…"
+            modelMessage = "Importando o modelo selecionado. Mantenha o JARVIS aberto até a conclusão…"
             scope.launch {
                 val result = app.gemmaEngine.importModel(uri)
-                modelStatus = app.gemmaEngine.currentStatus
+                refreshModelDisplay()
                 modelMessage = result.fold(
-                    onSuccess = { "Modelo importado (${it / (1024 * 1024)} MB). Gemma está pronto para carregar localmente." },
-                    onFailure = { "Falha ao importar: ${it.message ?: "arquivo inválido"}" }
+                    onSuccess = { bytes ->
+                        "IMPORTAÇÃO CONCLUÍDA: ${bytes / (1024 * 1024)} MiB copiados e verificados no armazenamento privado. O Gemma ainda precisa passar pelo teste de carregamento."
+                    },
+                    onFailure = { error ->
+                        "FALHA NA IMPORTAÇÃO: ${error.message ?: "erro sem detalhe"}. Confira o caminho e o estado abaixo."
+                    }
                 )
+                modelDiagnostics = app.gemmaEngine.getModelFileDiagnostics()
             }
+        } else {
+            modelMessage = "Seleção cancelada. Nenhum arquivo foi alterado."
         }
     }
 
@@ -72,10 +86,13 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
         accessibilityEnabled = enabledServices.split(':').any { it.equals(component, ignoreCase = true) }
     }
 
-    LaunchedEffect(Unit) { refreshAccessibility() }
+    LaunchedEffect(Unit) {
+        refreshAccessibility()
+        refreshModelDisplay()
+    }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { permissionVersion++; refreshAccessibility() } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { permissionVersion++; refreshAccessibility(); refreshModelDisplay() } }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -134,11 +151,12 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                             modelMessage = "Testando o carregamento real do Gemma no MediaPipe…"
                             val loaded = withContext(Dispatchers.IO) { app.gemmaEngine.loadIntoRam() }
                             modelStatus = app.gemmaEngine.currentStatus
+                            modelDiagnostics = app.gemmaEngine.getModelFileDiagnostics()
                             modelMessage = if (loaded) {
-                                "SUCESSO: MediaPipe carregou o Gemma na memória. Faça um teste na aba Conversa."
+                                "SUCESSO: MediaPipe carregou o Gemma na memória usando CPU. Faça um teste na aba Conversa."
                             } else {
                                 val detail = (app.gemmaEngine.currentStatus as? ModelStatus.Error)?.message
-                                    ?: "Arquivo não encontrado no armazenamento privado."
+                                    ?: if (app.gemmaEngine.currentStatus == ModelStatus.NotInstalled) "Arquivo não encontrado no destino privado." else "Falha não detalhada."
                                 "FALHA NO CARREGAMENTO: $detail"
                             }
                         }
@@ -149,7 +167,7 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                 modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
                 Text("Backend de teste: CPU (OpenCL/GPU desativado para evitar a falha do driver deste aparelho).", color = Color.Gray, fontSize = 10.sp)
                 Text(
-                    app.gemmaEngine.getModelFileDiagnostics(),
+                    modelDiagnostics,
                     color = Color.LightGray,
                     fontSize = 9.sp
                 )

@@ -43,15 +43,11 @@ class AndroidNeuralVoiceEngine(
                 }
                 override fun onDone(utteranceId: String?) {
                     _isSpeaking.value = false
-                    utteranceId?.let { id ->
-                        runCatching { completionCallbacks.remove(id)?.invoke() }
-                    }
+                    completionCallbacks.remove(utteranceId)?.invoke()
                 }
                 override fun onError(utteranceId: String?) {
                     _isSpeaking.value = false
-                    utteranceId?.let { id ->
-                        runCatching { completionCallbacks.remove(id)?.invoke() }
-                    }
+                    completionCallbacks.remove(utteranceId)
                 }
             })
         }
@@ -69,25 +65,12 @@ class AndroidNeuralVoiceEngine(
     }
 
     override fun speak(text: String, onComplete: (() -> Unit)?) {
-        if (!isTtsReady || text.isBlank()) {
-            runCatching { onComplete?.invoke() }
-            return
-        }
-
+        if (!isTtsReady || text.isBlank()) return
         val utteranceId = "jarvis_voice_${System.currentTimeMillis()}"
         if (onComplete != null) completionCallbacks[utteranceId] = onComplete
-
-        val params = android.os.Bundle().apply {
-            putFloat(
-                TextToSpeech.Engine.KEY_PARAM_VOLUME,
-                _currentConfig.value.volume.coerceIn(0f, 1f)
-            )
-        }
-
+        val params = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, _currentConfig.value.volume.coerceIn(0f, 1f)) }
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-        if (result == TextToSpeech.ERROR || result == null) {
-            runCatching { completionCallbacks.remove(utteranceId)?.invoke() }
-        }
+        if (result == TextToSpeech.ERROR) completionCallbacks.remove(utteranceId)
     }
 
     override fun stop() {

@@ -8,6 +8,7 @@ import com.stark.jarvis.core.security.ActionAuthorizationRequest
 import com.stark.jarvis.core.security.ActionRiskClassifier
 import com.stark.jarvis.core.security.ActionRiskLevel
 import com.stark.jarvis.core.security.AuthorizationManager
+import com.stark.jarvis.core.security.JarvisDataProtectionPolicy
 import com.stark.jarvis.service.JarvisAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,14 +61,15 @@ class JarvisAgentCoordinator(
                     val explicitSave = listOf("lembre que", "lembre-se que", "lembre-se de", "guarde que", "guarde isso", "guarde meu", "memorize que", "salve na memória").any { userText.contains(it, true) }
                     val explicitForget = listOf("não lembre", "não guarde", "não memorize").any { userText.contains(it, true) }
                     if (!explicitSave || explicitForget) return@withContext "Só salvo uma memória quando você pede explicitamente para guardar uma informação."
-                    val forbidden = listOf("senha", "password", "token de acesso", "código de autenticação", "código 2fa", "chave privada", "cvv")
-                    if (forbidden.any { call.title.contains(it, true) || call.description.contains(it, true) || call.text.contains(it, true) }) {
-                        return@withContext "Não vou armazenar senhas, tokens, códigos de autenticação ou chaves privadas na memória."
-                    }
                     val title = call.title.ifBlank { userText.take(80) }
                     val content = call.description.ifBlank { call.text }.ifBlank { userText.take(1500) }
-                    runCatching { memoryRepository.remember(call.direction, title, content) }
-                        .onFailure { return@withContext "Não consegui salvar a memória com segurança. Nenhum dado foi gravado em texto puro." }
+                    val rejection = JarvisDataProtectionPolicy.memoryRejectionReason(title, content, explicitUserRequest = true)
+                    if (rejection != null) return@withContext "Não vou salvar essa memória: $rejection"
+                    runCatching {
+                        memoryRepository.remember(call.direction, title, content, explicitUserRequest = true)
+                    }.onFailure {
+                        return@withContext "Não consegui salvar a memória com segurança. Nenhum dado foi gravado em texto puro."
+                    }
                     return@withContext "Memória salva localmente e protegida pelo Android Keystore."
                 }
                 "forget_memory" -> {
@@ -157,6 +159,11 @@ class JarvisAgentCoordinator(
                     }
                     if (call.name == "type_text" && (target?.editable != true || call.text.isBlank())) {
                         return@withContext "O elemento indicado não é um campo editável ou o texto está vazio. Nenhuma ação foi solicitada."
+                    }
+                    if (call.name == "type_text" && target != null &&
+                        (JarvisDataProtectionPolicy.isProtectedInput(snapshot.packageName, target.text, target.contentDescription) ||
+                            JarvisDataProtectionPolicy.containsSensitiveData(call.text))) {
+                        return@withContext "Por segurança, não vou preencher campos de credenciais/dados financeiros nem inserir dados pessoais identificáveis."
                     }
                     if (call.name == "tap" && target?.clickable != true) {
                         return@withContext "O elemento indicado não está marcado como clicável. Nenhuma ação foi solicitada."

@@ -2,6 +2,7 @@ package com.stark.jarvis.core.ai
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -21,26 +22,38 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
         private set
     override val isQuantizedModelLoaded: Boolean get() = llmInference != null
     @Volatile private var lastLatencyMs = 0L
+    @Volatile private var importInProgress = false
     private val inferenceMutex = Mutex()
 
-    init { checkModelInstallation() }
-    private fun checkModelInstallation() {
+    init { refreshModelStatus() }
+
+    /** Reavalia o arquivo no caminho canônico usado pelo importador e pelo MediaPipe. */
+    @Synchronized
+    fun refreshModelStatus(): ModelStatus {
         val file = getModelFile()
         currentStatus = when {
             !file.exists() -> ModelStatus.NotInstalled
-            !file.isFile -> ModelStatus.Error("O caminho do modelo existe, mas não é um arquivo regular: ${file.absolutePath}")
-            file.length() <= MIN_MODEL_BYTES -> ModelStatus.Error("O arquivo existe, mas é pequeno demais (${file.length()} bytes). Esperado: um modelo maior que 1 MiB.")
+            !file.isFile -> ModelStatus.Error("O destino existe, mas não é um arquivo regular: ${file.absolutePath}")
+            file.length() <= MIN_MODEL_BYTES -> ModelStatus.Error("O arquivo existe, mas está incompleto (${file.length()} bytes).")
             else -> ModelStatus.Ready
         }
+        return currentStatus
     }
 
-    /** Informações locais para diagnóstico; não expõe conteúdo do modelo. */
+    /** Diagnóstico local: mostra o caminho exato e o estado real da cópia, sem ler o conteúdo do modelo. */
     fun getModelFileDiagnostics(): String {
         val file = getModelFile()
-        return "Caminho: ${file.absolutePath}\n" +
-            "Existe: ${file.exists()}\n" +
-            "É arquivo: ${file.isFile}\n" +
-            "Tamanho: ${if (file.exists()) file.length() else 0L} bytes\n" +
+        val parent = file.parentFile
+        val temp = File(parent, file.name + ".importing")
+        val backup = File(parent, file.name + ".previous")
+        return "Destino esperado: ${file.absolutePath}\n" +
+            "Diretório existe: ${parent?.isDirectory == true}\n" +
+            "Diretório gravável: ${parent?.canWrite() == true}\n" +
+            "Arquivo existe: ${file.exists()}\n" +
+            "É arquivo regular: ${file.isFile}\n" +
+            "Tamanho final: ${if (file.isFile) file.length() else 0L} bytes\n" +
+            "Temporário pendente: ${temp.exists()} (${if (temp.exists()) temp.length() else 0L} bytes)\n" +
+            "Backup anterior: ${backup.exists()}\n" +
             "Carregado na RAM: ${llmInference != null}\n" +
             "Status: ${statusDescription(currentStatus)}"
     }
@@ -53,11 +66,21 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
     }
     fun getModelFile(): File {
         val dir = File(context.filesDir, "models/gemma")
-        if (!dir.exists()) dir.mkdirs()
-        return File(dir, config.modelType.fileName)
+        if (!dir.isDirectory) dir.mkdirs()
+        val target = File(dir, config.modelType.fileName)
+        val privateRoot = context.filesDir.canonicalFile
+        val canonicalTarget = target.canonicalFile
+        if (!canonicalTarget.path.startsWith(privateRoot.path + File.separator)) {
+            throw SecurityException("O destino do modelo saiu do armazenamento privado do JARVIS.")
+        }
+        return canonicalTarget
     }
 
     @Synchronized override fun loadIntoRam(): Boolean {
+        if (importInProgress) {
+            currentStatus = ModelStatus.Loading
+            return false
+        }
         if (llmInference != null) {
             currentStatus = ModelStatus.Ready
             return true
@@ -158,21 +181,38 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
      */
     suspend fun importModel(uri: Uri): Result<Long> = inferenceMutex.withLock {
         withContext(Dispatchers.IO) {
-            val target = getModelFile()
-            val temp = File(target.parentFile, target.name + ".importing")
-            val backup = File(target.parentFile, target.name + ".previous")
+            var backupCreated = false
+            val target = try { getModelFile() } catch (error: Exception) {
+                currentStatus = ModelStatus.Error(error.message ?: "Diretório privado indisponível")
+                return@withContext Result.failure(error)
+            }
+            val parent = target.parentFile ?: return@withContext Result.failure(
+                IllegalStateException("O diretório de destino do Gemma não existe.")
+            )
+            val temp = File(parent, target.name + ".importing")
+            val backup = File(parent, target.name + ".previous")
+            importInProgress = true
             try {
+                if (!parent.isDirectory || !parent.canWrite()) {
+                    throw IllegalStateException("O diretório privado não permite gravação: ${parent.absolutePath}")
+                }
                 synchronized(this@GemmaLocalAIEngine) {
                     runCatching { llmInference?.close() }
                     llmInference = null
                     currentStatus = ModelStatus.Loading
                 }
+
+                val expectedSourceSize = querySourceSize(uri)
+                if (expectedSourceSize != null && expectedSourceSize > MAX_MODEL_BYTES) {
+                    throw IllegalArgumentException("O arquivo selecionado excede o limite de 4 GB.")
+                }
+                temp.delete()
                 val input = context.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado.")
+                    ?: throw IllegalStateException("O Android não conseguiu abrir o arquivo selecionado. Escolha novamente pelo seletor de arquivos.")
                 var total = 0L
                 input.use { source ->
-                    FileOutputStream(temp).use { output ->
-                        val buffer = ByteArray(64 * 1024)
+                    FileOutputStream(temp, false).use { output ->
+                        val buffer = ByteArray(1024 * 1024)
                         while (true) {
                             val count = source.read(buffer)
                             if (count < 0) break
@@ -183,32 +223,64 @@ class GemmaLocalAIEngine(private val context: Context, val config: GemmaModelCon
                             }
                             output.write(buffer, 0, count)
                         }
+                        output.flush()
                         output.fd.sync()
                     }
                 }
+
                 if (total <= MIN_MODEL_BYTES) {
-                    throw IllegalArgumentException("O arquivo selecionado está vazio ou é pequeno demais para um modelo Gemma.")
+                    throw IllegalArgumentException("O arquivo selecionado está vazio ou é pequeno demais para um modelo Gemma: $total bytes.")
                 }
-                if (backup.exists()) backup.delete()
-                if (target.exists() && !target.renameTo(backup)) {
-                    throw IllegalStateException("Não foi possível preservar a versão anterior do modelo.")
+                if (expectedSourceSize != null && expectedSourceSize > 0L && expectedSourceSize != total) {
+                    throw IllegalStateException("A cópia foi interrompida ou alterada: origem=$expectedSourceSize bytes, cópia=$total bytes.")
+                }
+                if (!temp.isFile || temp.length() != total) {
+                    throw IllegalStateException("A verificação da cópia temporária falhou: esperado=$total bytes, gravado=${if (temp.exists()) temp.length() else 0L} bytes.")
+                }
+
+                if (backup.exists() && !backup.delete()) {
+                    throw IllegalStateException("Não foi possível limpar o backup temporário anterior.")
+                }
+                if (target.exists()) {
+                    if (!target.renameTo(backup)) {
+                        throw IllegalStateException("Não foi possível preservar o modelo anterior antes da substituição.")
+                    }
+                    backupCreated = true
                 }
                 if (!temp.renameTo(target)) {
-                    if (backup.exists()) backup.renameTo(target)
-                    throw IllegalStateException("Não foi possível instalar o arquivo na pasta privada do JARVIS.")
+                    throw IllegalStateException("A cópia foi concluída, mas o Android não conseguiu mover o modelo para o destino privado: ${target.absolutePath}")
                 }
-                backup.delete()
+                if (!target.isFile || target.length() != total) {
+                    target.delete()
+                    throw IllegalStateException("O arquivo no destino privado não passou na verificação final de tamanho.")
+                }
+                if (backupCreated) backup.delete()
                 currentStatus = ModelStatus.Ready
                 Result.success(total)
             } catch (error: Exception) {
-                temp.delete()
-                if (!target.exists() && backup.exists()) backup.renameTo(target)
-                currentStatus = if (target.isFile && target.length() > MIN_MODEL_BYTES) ModelStatus.Ready
-                    else ModelStatus.Error(error.message ?: "Falha ao importar Gemma")
+                runCatching { temp.delete() }
+                if (!target.exists() && backupCreated && backup.exists()) {
+                    runCatching { backup.renameTo(target) }
+                }
+                currentStatus = when {
+                    target.isFile && target.length() > MIN_MODEL_BYTES -> ModelStatus.Ready
+                    else -> ModelStatus.Error(error.message ?: "Falha ao importar Gemma")
+                }
                 Result.failure(error)
+            } finally {
+                importInProgress = false
             }
         }
     }
+
+    private fun querySourceSize(uri: Uri): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else null
+            } else null
+        }
+    }.getOrNull()
 
     companion object {
         private const val MIN_MODEL_BYTES = 1L * 1024L * 1024L

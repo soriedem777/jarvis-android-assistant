@@ -398,14 +398,12 @@ class ConfirmationCenter(
         synchronized(this) {
             val found = _entries.value.find { it.id == entryId } ?: return false
             if (found.status != ConfirmationDecisionStatus.PENDING) return false
-            authorizationManager.authorizeAction(entryId, editedPayload)
+            // This confirmation entry is bound to the exact draft submitted above.
+            // Edited payloads require a new draft and a new approval; never mutate an approved action.
+            if (!editedPayload.isNullOrBlank()) return false
+            if (!authorizationManager.authorizeAction(entryId)) return false
             _entries.value = _entries.value.map {
-                if (it.id == entryId) {
-                    it.copy(
-                        payloadPreview = editedPayload?.takeIf { s -> s.isNotBlank() } ?: it.payloadPreview,
-                        status = if (!editedPayload.isNullOrBlank()) ConfirmationDecisionStatus.EDITED_AND_APPROVED else ConfirmationDecisionStatus.APPROVED
-                    )
-                } else it
+                if (it.id == entryId) it.copy(status = ConfirmationDecisionStatus.APPROVED) else it
             }
             return true
         }
