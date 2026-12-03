@@ -3,6 +3,7 @@ package com.stark.jarvis.core.ai
 import android.content.Context
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -78,10 +79,10 @@ class LlamaCppEngineLifecycleTest {
     @Test fun cancellationDuringNativeInference_discardsResultAfterNativeCallReturns(): Unit = runBlocking {
         val dir = fixtureDir("cancel"); writeTinyGguf(dir)
         val entered = CountDownLatch(1); val release = CountDownLatch(1)
-        val runtime = FakeRuntime(infer = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); "resposta que deve ser descartada" })
+        val runtime = FakeRuntime(infer = { entered.countDown(); check(release.await(15, TimeUnit.SECONDS)); "resposta que deve ser descartada" })
         val engine = LlamaCppAIEngine(context, runtime, dir, minModelBytes = 4)
-        val task = async { engine.processIntent("cancele") }
-        assertTrue("inferência não iniciou", entered.await(5, TimeUnit.SECONDS))
+        val task = async(Dispatchers.Default) { engine.processIntent("cancele") }
+        assertTrue("inferência não iniciou", entered.await(15, TimeUnit.SECONDS))
         task.cancel(); release.countDown(); task.cancelAndJoin()
         assertTrue(task.isCancelled)
         assertEquals(1, runtime.generateCalls.get())
