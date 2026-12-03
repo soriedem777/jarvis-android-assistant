@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.stark.jarvis.core.ai"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         minSdk = 26
@@ -43,6 +44,7 @@ dependencies {
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation("androidx.test:core:1.6.1")
 }
