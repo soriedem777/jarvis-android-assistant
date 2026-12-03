@@ -28,7 +28,7 @@ data class ChatMessage(val sender: String, val message: String, val isUser: Bool
 @Composable
 fun ConversationScreen(aiEngine: AIEngine, voiceEngine: JarvisVoiceEngine) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as JarvisApplication
-    var messages by remember { mutableStateOf(listOf(ChatMessage("JARVIS", "Às suas ordens. Gemma local permanece como núcleo de inteligência.", false))) }
+    var messages by remember { mutableStateOf(listOf(ChatMessage("JARVIS", "Às suas ordens. Gemma local via llama.cpp está como núcleo de inteligência.", false))) }
     var inputText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -52,12 +52,15 @@ fun ConversationScreen(aiEngine: AIEngine, voiceEngine: JarvisVoiceEngine) {
                 val text=inputText.trim(); inputText=""; messages=messages+ChatMessage("Você",text,true); busy=true
                 coroutineScope.launch {
                     val answer=runCatching { app.agentCoordinator.respond(text) }.getOrElse { "Falha no agente local: ${it.message ?: "erro desconhecido"}" }
-                    messages=messages+ChatMessage("JARVIS",answer,false)
-                    if(voiceConfig.autoSpeak) voiceEngine.speak(answer)
-                    busy=false
+                    try {
+                        messages=messages+ChatMessage("JARVIS",answer,false)
+                        if(voiceConfig.autoSpeak) voiceEngine.speak(answer)
+                    } finally {
+                        busy=false
+                    }
                 }
             }, modifier=Modifier.background(JarvisCyan,RoundedCornerShape(12.dp))) { Icon(Icons.Default.Send, contentDescription="Enviar", tint=JarvisDarkBg) }
         }
-        if(busy) Text("Gemma está processando localmente…", color=JarvisCyan, fontSize=10.sp, modifier=Modifier.padding(top=6.dp))
+        if(busy) Text("Gemma está processando localmente via llama.cpp…", color=JarvisCyan, fontSize=10.sp, modifier=Modifier.padding(top=6.dp))
     }
 }
