@@ -59,7 +59,16 @@ class ReminderReceiver : android.content.BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(openPending)
             .build()
-        // Notification permission can be revoked after scheduling; never crash the receiver.
-        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        // Permission may be revoked after scheduling; re-check before notifying.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val notifications = NotificationManagerCompat.from(context)
+        if (!notifications.areNotificationsEnabled()) return
+        try {
+            notifications.notify(id, notification)
+        } catch (_: SecurityException) {
+            // The user may revoke permission between the check and notify().
+        }
     }
 }
