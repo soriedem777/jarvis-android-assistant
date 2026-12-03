@@ -13,6 +13,7 @@ class GemmaContextManagerTest {
         assertTrue(prompt.contains("fogueira entre amigos"))
         assertTrue(prompt.contains("Ísis"))
         assertTrue(prompt.contains("Não capture, grave ou envie dados em segundo plano"))
+        assertTrue(prompt.contains("não grave conversas automaticamente"))
         assertTrue(prompt.contains("<jarvis_tool>"))
         assertTrue(prompt.contains("não possui consciência"))
         assertTrue(prompt.contains("não grave conversas automaticamente"))
