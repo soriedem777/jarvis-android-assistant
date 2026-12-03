@@ -2,6 +2,8 @@ name: JARVIS Android CI
 
 on:
   push:
+    branches: [ "jarvis-3.0-dev", "fix/**" ]
+  pull_request:
     branches: [ "jarvis-3.0-dev" ]
   workflow_dispatch:
 
