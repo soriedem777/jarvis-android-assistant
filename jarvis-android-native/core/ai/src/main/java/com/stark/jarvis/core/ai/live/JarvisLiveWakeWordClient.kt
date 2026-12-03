@@ -373,62 +373,7 @@ class JarvisLiveWakeWordClient(
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 val contentType = resp.header("Content-Type").orEmpty()
-                val body = raw.trimStart()
-                val looksLikeHtml = body.startsWith("<!doctype", ignoreCase = true) ||
-                    body.startsWith("<html", ignoreCase = true) ||
-                    body.startsWith("<head", ignoreCase = true) ||
-                    body.startsWith("<body", ignoreCase = true)
-
-                // Gateways, proxies and missing routes sometimes return an HTML page (even HTTP 200).
-                // Never pass that page to JSONObject: report the HTTP/content-type context instead.
-                if (looksLikeHtml || contentType.contains("text/html", ignoreCase = true)) {
-                    val reason = if (resp.isSuccessful) {
-                        "O servidor remoto retornou uma página HTML em vez de JSON."
-                    } else {
-                        "O servidor remoto retornou uma página HTML de erro."
-                    }
-                    throw IllegalStateException(
-                        "$reason HTTP ${resp.code}; Content-Type: ${contentType.ifBlank { "não informado" }}. " +
-                            "Verifique a rota /api/jarvis/live-token e a implantação do backend."
-                    )
-                }
-
-                if (!resp.isSuccessful) {
-                    val errText = if (body.startsWith("{")) {
-                        runCatching {
-                            val errorJson = JSONObject(raw)
-                            errorJson.optString("error").takeIf { it.isNotBlank() }
-                                ?: errorJson.optString("message").takeIf { it.isNotBlank() }
-                        }.getOrNull()
-                    } else null
-                    throw IllegalStateException(
-                        errText ?: "Servidor recusou token Live (HTTP ${resp.code}; Content-Type: ${contentType.ifBlank { "não informado" }})"
-                    )
-                }
-
-                if (body.isBlank()) {
-                    throw IllegalStateException("Servidor retornou resposta vazia ao solicitar o token Live (HTTP ${resp.code}).")
-                }
-                if (!body.startsWith("{")) {
-                    throw IllegalStateException(
-                        "Resposta inesperada do servidor ao solicitar token Live (HTTP ${resp.code}; " +
-                            "Content-Type: ${contentType.ifBlank { "não informado" }}). Era esperado um objeto JSON."
-                    )
-                }
-
-                val parsed = try {
-                    JSONObject(raw)
-                } catch (parseError: org.json.JSONException) {
-                    throw IllegalStateException(
-                        "O servidor retornou JSON inválido ao solicitar o token Live (HTTP ${resp.code}).",
-                        parseError
-                    )
-                }
-                val token = parsed.optString("token")
-                if (token.isBlank()) {
-                    throw IllegalStateException("Token Live ausente ou vazio na resposta JSON do servidor.")
-                }
-                token
+                parseLiveTokenResponse(resp.code, contentType, raw)
             }
         }
 
