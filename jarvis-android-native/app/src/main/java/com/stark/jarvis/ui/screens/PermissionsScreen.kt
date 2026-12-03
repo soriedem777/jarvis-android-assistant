@@ -34,7 +34,9 @@ import com.stark.jarvis.service.JarvisForegroundService
 import com.stark.jarvis.service.JarvisForegroundViewModel
 import com.stark.jarvis.ui.theme.JarvisCyan
 import com.stark.jarvis.ui.theme.JarvisSurface
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PermissionItem(val id: String, val name: String, val description: String, val isEnabled: Boolean)
 
@@ -129,6 +131,22 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                     colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
                 ) { Text("Importar modelo GGUF", color = Color.Black, fontWeight = FontWeight.Bold) }
                 Text("O arquivo GGUF é copiado para o armazenamento privado. A inferência é local e não usa serviços em nuvem.", color = Color.Gray, fontSize = 10.sp)
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            modelMessage = "Carregando o GGUF no llama.cpp (CPU ARM64)…"
+                            val loaded = withContext(Dispatchers.IO) { app.llamaEngine.loadIntoRam() }
+                            modelStatus = app.llamaEngine.refreshModelStatus()
+                            modelMessage = if (loaded) {
+                                "SUCESSO: GGUF carregado na memória pelo llama.cpp."
+                            } else {
+                                val detail = (modelStatus as? ModelStatus.Error)?.message ?: "Falha sem detalhe."
+                                "FALHA NO CARREGAMENTO: $detail"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Testar carregamento local do Gemma") }
                 modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
             }
         }
