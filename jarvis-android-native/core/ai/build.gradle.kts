@@ -30,5 +30,7 @@ dependencies {
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
+    // Use real org.json in local JVM tests; android.jar exposes stub methods.
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
 }

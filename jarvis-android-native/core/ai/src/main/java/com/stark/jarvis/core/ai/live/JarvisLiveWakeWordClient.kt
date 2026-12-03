@@ -363,6 +363,7 @@ class JarvisLiveWakeWordClient(
         val tokenResult = runCatching {
             val reqBuilder = Request.Builder()
                 .url(tokenEndpoint)
+                .header("Accept", "application/json")
                 .header("X-Time-Zone", timeZoneId)
                 .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
             if (calendarSessionId.isNotEmpty()) {
@@ -371,17 +372,8 @@ class JarvisLiveWakeWordClient(
             val req = reqBuilder.build()
             httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    val errText = runCatching { JSONObject(raw).optString("error") }.getOrNull()
-                    throw IllegalStateException(
-                        errText?.takeIf { it.isNotBlank() }
-                            ?: "Servidor recusou token Live (HTTP ${resp.code})"
-                    )
-                }
-                val parsed = JSONObject(raw)
-                val token = parsed.optString("token")
-                if (token.isBlank()) throw IllegalStateException("Token Live vazio retornado pelo servidor.")
-                token
+                val contentType = resp.header("Content-Type").orEmpty()
+                parseLiveTokenResponse(resp.code, contentType, raw)
             }
         }
 
