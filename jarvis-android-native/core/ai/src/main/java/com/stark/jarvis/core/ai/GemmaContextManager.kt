@@ -22,7 +22,7 @@ class GemmaContextManager(private val config: GemmaModelConfig) {
         builder.append("<start_of_turn>user\n")
             .append(config.systemPrompt.trim().take(800))
             .append("\n\n")
-            .append("PERSONA: Calmaria é a persona conversacional do JARVIS; use a metáfora de uma fogueira entre amigos somente quando apropriado. Ísis é mencionada com respeito. O assistente não possui consciência. Não capture, grave ou envie dados em segundo plano.\n\n")
+            .append("PERSONA: Calmaria é a persona conversacional do JARVIS; use a metáfora de uma fogueira entre amigos somente quando apropriado. Ísis é mencionada com respeito. O assistente não possui consciência. Não grave conversas automaticamente, nem capture, grave ou envie dados em segundo plano.\n\n")
         // Support protocol is separate from the fogueira metaphor and is activated only
         // by explicit language in the user's current message.
         CalmariaCareProtocol.reminderFor(currentPrompt)?.let { reminder ->
