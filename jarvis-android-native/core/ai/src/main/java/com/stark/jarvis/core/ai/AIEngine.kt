@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.Flow
 sealed class ModelStatus {
     object Ready : ModelStatus()
     object Loading : ModelStatus()
+    object Loaded : ModelStatus()
+    object Downloading : ModelStatus()
     object NotInstalled : ModelStatus()
     data class Error(val message: String) : ModelStatus()
 }
