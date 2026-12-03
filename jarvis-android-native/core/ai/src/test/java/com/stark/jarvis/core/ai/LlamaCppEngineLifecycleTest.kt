@@ -29,7 +29,7 @@ class LlamaCppEngineLifecycleTest {
         override fun free(handle: Long) { freeCalls.incrementAndGet() }
     }
 
-    @Test fun loadIntoRam_createsNativeHandleAndReusesIt() {
+    @Test fun loadIntoRam_createsNativeHandleAndReusesIt(): Unit {
         val dir = fixtureDir("load"); writeTinyGguf(dir)
         val runtime = FakeRuntime()
         val engine = LlamaCppAIEngine(context, runtime, dir, minModelBytes = 4)
@@ -43,7 +43,7 @@ class LlamaCppEngineLifecycleTest {
         dir.deleteRecursively()
     }
 
-    @Test fun loadIntoRam_rejectsInvalidGgufHeader() {
+    @Test fun loadIntoRam_rejectsInvalidGgufHeader(): Unit {
         val dir = fixtureDir("invalid-header")
         File(dir, LlamaCppAIEngine.RECOMMENDED_MODEL_FILE).writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x00))
         val runtime = FakeRuntime()
@@ -54,7 +54,7 @@ class LlamaCppEngineLifecycleTest {
         dir.deleteRecursively()
     }
 
-    @Test fun loadIntoRam_reportsNativeInitializationFailure() {
+    @Test fun loadIntoRam_reportsNativeInitializationFailure(): Unit {
         val dir = fixtureDir("load-failure"); writeTinyGguf(dir)
         val runtime = FakeRuntime(load = { throw IllegalStateException("native init failed") })
         val engine = LlamaCppAIEngine(context, runtime, dir, minModelBytes = 4)
@@ -64,7 +64,7 @@ class LlamaCppEngineLifecycleTest {
         dir.deleteRecursively()
     }
 
-    @Test fun processIntent_returnsExplicitFailureWhenNativeInferenceFails() = runBlocking {
+    @Test fun processIntent_returnsExplicitFailureWhenNativeInferenceFails(): Unit = runBlocking {
         val dir = fixtureDir("infer-failure"); writeTinyGguf(dir)
         val runtime = FakeRuntime(infer = { throw IllegalStateException("decode failed") })
         val engine = LlamaCppAIEngine(context, runtime, dir, minModelBytes = 4)
@@ -75,7 +75,7 @@ class LlamaCppEngineLifecycleTest {
         dir.deleteRecursively()
     }
 
-    @Test fun cancellationDuringNativeInference_discardsResultAfterNativeCallReturns() = runBlocking {
+    @Test fun cancellationDuringNativeInference_discardsResultAfterNativeCallReturns(): Unit = runBlocking {
         val dir = fixtureDir("cancel"); writeTinyGguf(dir)
         val entered = CountDownLatch(1); val release = CountDownLatch(1)
         val runtime = FakeRuntime(infer = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); "resposta que deve ser descartada" })
