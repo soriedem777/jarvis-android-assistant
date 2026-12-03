@@ -54,7 +54,7 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
         if (uri != null) {
             modelMessage = "Importando o modelo GGUF para a pasta privada do JARVIS…"
             scope.launch {
-                val result = app.gemmaEngine.importModel(uri)
+                val result = app.llamaEngine.importModel(uri)
                 modelStatus = app.gemmaEngine.currentStatus
                 modelMessage = result.fold(
                     onSuccess = { "Modelo importado (${it / (1024 * 1024)} MB). O GGUF está pronto para inferência local." },
