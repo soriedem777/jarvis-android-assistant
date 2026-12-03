@@ -1,0 +1,15 @@
+JARVIS — LOCAL DO MODELO GGUF
+
+O modelo não será salvo em Downloads nem em armazenamento compartilhado.
+Não será solicitada permissão de armazenamento amplo.
+
+Destino privado do aplicativo:
+  context.filesDir/models/gguf/
+
+Para applicationId com.stark.jarvis, normalmente:
+  /data/user/0/com.stark.jarvis/files/models/gguf/
+
+O código deve obter o caminho por context.filesDir; não fixar /data/user/0.
+A primeira transferência pela internet requer conexão de rede. Depois de baixado,
+validado e instalado, o modelo roda localmente sem internet.
+A importação manual usa o seletor Android (SAF), com acesso apenas ao arquivo escolhido.

@@ -3,9 +3,16 @@ package com.stark.jarvis.core.ai
 import kotlinx.coroutines.flow.Flow
 
 sealed class ModelStatus {
+    // Arquivo GGUF instalado e validado, mas ainda não carregado na memória.
     object Ready : ModelStatus()
+
+    // Contexto nativo do llama.cpp criado com sucesso.
+    object Loaded : ModelStatus()
+
+    object Downloading : ModelStatus()
     object Loading : ModelStatus()
     object NotInstalled : ModelStatus()
+
     data class Error(val message: String) : ModelStatus()
 }
 
