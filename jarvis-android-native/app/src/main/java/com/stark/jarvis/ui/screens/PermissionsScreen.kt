@@ -34,7 +34,9 @@ import com.stark.jarvis.service.JarvisForegroundService
 import com.stark.jarvis.service.JarvisForegroundViewModel
 import com.stark.jarvis.ui.theme.JarvisCyan
 import com.stark.jarvis.ui.theme.JarvisSurface
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PermissionItem(val id: String, val name: String, val description: String, val isEnabled: Boolean)
 
@@ -48,16 +50,18 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
     var accessibilityEnabled by remember { mutableStateOf(false) }
     val app = context.applicationContext as JarvisApplication
     val scope = rememberCoroutineScope()
-    var modelStatus by remember { mutableStateOf(app.gemmaEngine.currentStatus) }
+    var modelStatus by remember { mutableStateOf(app.llamaEngine.currentStatus) }
+    val downloadProgress by app.llamaEngine.downloadProgress.collectAsState()
+    val isDownloading = modelStatus == ModelStatus.Downloading
     var modelMessage by remember { mutableStateOf<String?>(null) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            modelMessage = "Importando o modelo para a pasta privada do JARVIS…"
+            modelMessage = "Importando o modelo GGUF para a pasta privada do JARVIS…"
             scope.launch {
-                val result = app.gemmaEngine.importModel(uri)
-                modelStatus = app.gemmaEngine.currentStatus
+                val result = app.llamaEngine.importModel(uri)
+                modelStatus = app.llamaEngine.refreshModelStatus()
                 modelMessage = result.fold(
-                    onSuccess = { "Modelo importado (${it / (1024 * 1024)} MB). Gemma está pronto para carregar localmente." },
+                    onSuccess = { "Modelo importado (${it / (1024 * 1024)} MB). O GGUF está pronto para inferência local." },
                     onFailure = { "Falha ao importar: ${it.message ?: "arquivo inválido"}" }
                 )
             }
@@ -110,23 +114,68 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("NÚCLEO LOCAL · GEMMA", color = JarvisCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("NÚCLEO LOCAL · GEMMA / LLAMA.CPP", color = JarvisCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(
                     when (modelStatus) {
-                        ModelStatus.Ready -> "Arquivo Gemma encontrado. O modelo será carregado sob demanda."
-                        ModelStatus.Loading -> "Modelo sendo preparado."
-                        ModelStatus.NotInstalled -> "Modelo Gemma ainda não instalado neste aparelho."
+                        ModelStatus.Ready -> "GGUF instalado e validado. O motor será carregado sob demanda."
+                        ModelStatus.Loading -> "Carregando o GGUF no llama.cpp (CPU)…"
+                        ModelStatus.Loaded -> "Gemma carregado na memória e pronto para inferência local."
+                        ModelStatus.Downloading -> "Baixando o modelo GGUF…"
+                        ModelStatus.NotInstalled -> "Modelo GGUF ainda não instalado neste aparelho."
                         is ModelStatus.Error -> "Falha no modelo: ${(modelStatus as ModelStatus.Error).message}"
                     },
                     color = Color.LightGray,
                     fontSize = 11.sp
                 )
                 Button(
-                    onClick = { modelPicker.launch(arrayOf("application/octet-stream", "application/x-binary", "*/*")) },
+                    onClick = {
+                        scope.launch {
+                            modelMessage = "Baixando Gemma 3 1B (GGUF Q4_K_M)…"
+                            modelStatus = ModelStatus.Downloading
+                            val result = app.llamaEngine.downloadRecommendedModel()
+                            modelStatus = app.llamaEngine.refreshModelStatus()
+                            modelMessage = result.fold(
+                                onSuccess = { "SUCESSO: Gemma 3 1B baixado e validado (" + (it / (1024 * 1024)) + " MB)." },
+                                onFailure = { "FALHA NO DOWNLOAD: " + (it.message ?: "erro desconhecido") }
+                            )
+                        }
+                    },
+                    enabled = !isDownloading,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
-                ) { Text("Importar arquivo Gemma (.bin)", color = Color.Black, fontWeight = FontWeight.Bold) }
-                Text("O arquivo é escolhido por você e copiado para o armazenamento privado do aplicativo. Nenhuma chave ou serviço em nuvem é usado para essa importação.", color = Color.Gray, fontSize = 10.sp)
+                ) { Text(if (isDownloading) "Baixando Gemma 3 1B…" else "Baixar Gemma 3 1B (recomendado)", color = Color.Black, fontWeight = FontWeight.Bold) }
+                if (isDownloading) {
+                    val progress = downloadProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text("Download: " + (progress * 100).toInt() + "%", color = Color.LightGray, fontSize = 10.sp)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Recebendo modelo…", color = Color.LightGray, fontSize = 10.sp)
+                    }
+                }
+                Button(
+                    onClick = { modelPicker.launch(arrayOf("application/octet-stream", "application/gguf", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
+                ) { Text("Importar modelo GGUF", color = Color.Black, fontWeight = FontWeight.Bold) }
+                Text("O arquivo GGUF é copiado para o armazenamento privado. A inferência é local e não usa serviços em nuvem.", color = Color.Gray, fontSize = 10.sp)
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            modelMessage = "Carregando o GGUF no llama.cpp (CPU ARM64)…"
+                            val loaded = withContext(Dispatchers.IO) { app.llamaEngine.loadIntoRam() }
+                            modelStatus = app.llamaEngine.refreshModelStatus()
+                            modelMessage = if (loaded) {
+                                "SUCESSO: GGUF carregado na memória pelo llama.cpp."
+                            } else {
+                                val detail = (modelStatus as? ModelStatus.Error)?.message ?: "Falha sem detalhe."
+                                "FALHA NO CARREGAMENTO: $detail"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Testar carregamento local do Gemma") }
                 modelMessage?.let { Text(it, color = JarvisCyan, fontSize = 10.sp) }
             }
         }
