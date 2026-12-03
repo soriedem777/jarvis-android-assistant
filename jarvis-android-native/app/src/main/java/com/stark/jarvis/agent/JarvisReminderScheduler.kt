@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.stark.jarvis.MainActivity
-import com.stark.jarvis.R
 
 /** Inexact, user-visible local reminders. Scheduling is only called after an approval card is accepted. */
 class JarvisReminderScheduler(private val context: Context) {
@@ -59,7 +58,15 @@ class ReminderReceiver : android.content.BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(openPending)
             .build()
-        // Notification permission can be revoked after scheduling; never crash the receiver.
-        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        // Notification permission can be revoked after scheduling; check again at delivery time.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+            // Permission may be revoked between the check and notify().
+        }
     }
 }
