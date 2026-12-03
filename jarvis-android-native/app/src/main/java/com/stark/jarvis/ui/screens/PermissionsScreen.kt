@@ -51,6 +51,8 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
     val app = context.applicationContext as JarvisApplication
     val scope = rememberCoroutineScope()
     var modelStatus by remember { mutableStateOf(app.llamaEngine.currentStatus) }
+    val downloadProgress by app.llamaEngine.downloadProgress.collectAsState()
+    val isDownloading = modelStatus == ModelStatus.Downloading
     var modelMessage by remember { mutableStateOf<String?>(null) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -125,6 +127,33 @@ fun PermissionsScreen(serviceViewModel: JarvisForegroundViewModel? = null, calen
                     color = Color.LightGray,
                     fontSize = 11.sp
                 )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            modelMessage = "Baixando Gemma 3 1B (GGUF Q4_K_M)…"
+                            modelStatus = ModelStatus.Downloading
+                            val result = app.llamaEngine.downloadRecommendedModel()
+                            modelStatus = app.llamaEngine.refreshModelStatus()
+                            modelMessage = result.fold(
+                                onSuccess = { "SUCESSO: Gemma 3 1B baixado e validado (" + (it / (1024 * 1024)) + " MB)." },
+                                onFailure = { "FALHA NO DOWNLOAD: " + (it.message ?: "erro desconhecido") }
+                            )
+                        }
+                    },
+                    enabled = !isDownloading,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan)
+                ) { Text(if (isDownloading) "Baixando Gemma 3 1B…" else "Baixar Gemma 3 1B (recomendado)", color = Color.Black, fontWeight = FontWeight.Bold) }
+                if (isDownloading) {
+                    val progress = downloadProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text("Download: " + (progress * 100).toInt() + "%", color = Color.LightGray, fontSize = 10.sp)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Recebendo modelo…", color = Color.LightGray, fontSize = 10.sp)
+                    }
+                }
                 Button(
                     onClick = { modelPicker.launch(arrayOf("application/octet-stream", "application/gguf", "*/*")) },
                     modifier = Modifier.fillMaxWidth(),
