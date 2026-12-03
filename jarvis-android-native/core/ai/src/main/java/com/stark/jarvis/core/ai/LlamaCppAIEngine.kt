@@ -307,7 +307,7 @@ class LlamaCppAIEngine(
     private fun unloadInternalLocked() {
         val handle = nativeHandle
         nativeHandle = 0L
-        if (handle != 0L) runCatching { LlamaCppNative.nativeFree(handle) }
+        if (handle != 0L) runCatching { nativeRuntime.free(handle) }
         refreshModelStatus()
     }
 
