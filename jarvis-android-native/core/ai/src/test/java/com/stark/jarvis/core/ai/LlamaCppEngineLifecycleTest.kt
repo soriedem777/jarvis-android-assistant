@@ -70,7 +70,7 @@ class LlamaCppEngineLifecycleTest {
         val engine = LlamaCppAIEngine(context, runtime, dir, minModelBytes = 4)
         val result = engine.processIntent("teste")
         assertTrue(result.replyText.contains("Falha durante a inferência local"))
-        assertEquals(0f, result.confidence)
+        assertEquals(0f, result.confidence, 0f)
         assertEquals(1, runtime.generateCalls.get())
         dir.deleteRecursively()
     }
