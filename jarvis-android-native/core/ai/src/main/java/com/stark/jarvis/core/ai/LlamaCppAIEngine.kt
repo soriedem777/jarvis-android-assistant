@@ -35,7 +35,7 @@ private object JniLlamaCppRuntime : LlamaCppRuntime {
         LlamaCppNative.nativeLoadModel(modelPath, contextSize, threads)
     override fun generate(handle: Long, prompt: String, maxTokens: Int, temperature: Float) =
         LlamaCppNative.nativeGenerate(handle, prompt, maxTokens, temperature)
-    override fun free(handle: Long) = nativeRuntime.free(handle)
+    override fun free(handle: Long) = LlamaCppNative.nativeFree(handle)
 }
 
 class LlamaCppAIEngine(
