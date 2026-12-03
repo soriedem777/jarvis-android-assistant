@@ -24,7 +24,26 @@ import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 /** Offline Gemma engine backed by llama.cpp (GGUF, CPU/ARM64). */
-class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
+interface LlamaCppRuntime {
+    fun loadModel(modelPath: String, contextSize: Int, threads: Int): Long
+    fun generate(handle: Long, prompt: String, maxTokens: Int, temperature: Float): String
+    fun free(handle: Long)
+}
+
+private object JniLlamaCppRuntime : LlamaCppRuntime {
+    override fun loadModel(modelPath: String, contextSize: Int, threads: Int) =
+        LlamaCppNative.nativeLoadModel(modelPath, contextSize, threads)
+    override fun generate(handle: Long, prompt: String, maxTokens: Int, temperature: Float) =
+        LlamaCppNative.nativeGenerate(handle, prompt, maxTokens, temperature)
+    override fun free(handle: Long) = nativeRuntime.free(handle)
+}
+
+class LlamaCppAIEngine(
+    private val appContext: Context,
+    private val nativeRuntime: LlamaCppRuntime = JniLlamaCppRuntime,
+    private val modelDirectoryOverride: File? = null,
+    private val minModelBytes: Long = MIN_GGUF_BYTES
+) : AIEngine {
     override val engineName = "Gemma 3 1B / GGUF / llama.cpp CPU"
     override val isLocalExecution = true
 
@@ -59,7 +78,7 @@ class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
     val downloadProgress: StateFlow<Float?> = mutableDownloadProgress.asStateFlow()
 
     private val modelDirectory: File
-        get() = File(appContext.filesDir, "models/gguf").apply {
+        get() = (modelDirectoryOverride ?: File(appContext.filesDir, "models/gguf")).apply {
             check(isDirectory || mkdirs()) {
                 "Não foi possível criar o diretório privado de modelos: $absolutePath"
             }
@@ -82,7 +101,7 @@ class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
         currentStatus = when {
             nativeHandle != 0L -> ModelStatus.Loaded
             !modelFile.isFile -> ModelStatus.NotInstalled
-            modelFile.length() !in MIN_GGUF_BYTES..MAX_GGUF_BYTES ->
+            modelFile.length() !in minModelBytes..MAX_GGUF_BYTES ->
                 ModelStatus.Error("GGUF ausente, incompleto ou acima do limite: ${modelFile.length()} bytes")
             !hasGgufMagic(modelFile) -> ModelStatus.Error("O arquivo não possui cabeçalho GGUF válido.")
             else -> ModelStatus.Ready
@@ -264,7 +283,7 @@ class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
             validateGguf(modelFile)
             currentStatus = ModelStatus.Loading
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-            val handle = LlamaCppNative.nativeLoadModel(modelFile.absolutePath, DEFAULT_CONTEXT, threads)
+            val handle = nativeRuntime.loadModel(modelFile.absolutePath, DEFAULT_CONTEXT, threads)
             check(handle != 0L) { "llama.cpp não retornou um handle válido." }
             nativeHandle = handle
             currentStatus = ModelStatus.Loaded
@@ -310,7 +329,7 @@ class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
             try {
                 val response = synchronized(nativeMonitor) {
                     check(nativeHandle != 0L) { "Modelo foi descarregado antes da inferência." }
-                    LlamaCppNative.nativeGenerate(nativeHandle, prompt, DEFAULT_MAX_TOKENS, 0.7f).trim()
+                    nativeRuntime.generate(nativeHandle, prompt, DEFAULT_MAX_TOKENS, 0.7f).trim()
                 }
                 currentCoroutineContext().ensureActive()
                 val elapsed = System.currentTimeMillis() - started
@@ -369,7 +388,7 @@ class LlamaCppAIEngine(private val appContext: Context) : AIEngine {
 
     private fun validateGguf(file: File) {
         require(file.isFile) { "Arquivo GGUF não encontrado: ${file.absolutePath}" }
-        require(file.length() in MIN_GGUF_BYTES..MAX_GGUF_BYTES) {
+        require(file.length() in minModelBytes..MAX_GGUF_BYTES) {
             "Tamanho GGUF fora do intervalo permitido: ${file.length()} bytes."
         }
         require(hasGgufMagic(file)) { "Cabeçalho GGUF inválido. Esperado magic GGUF." }
