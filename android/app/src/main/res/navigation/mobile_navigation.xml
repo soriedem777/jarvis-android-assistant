@@ -39,6 +39,16 @@
         android:label="Modo Live" />
 
     <fragment
+        android:id="@+id/nav_mapa"
+        android:name="com.druk.lmplayground.trynnity.MapaFragment"
+        android:label="Mapa de alertas" />
+
+    <fragment
+        android:id="@+id/nav_noticias"
+        android:name="com.druk.lmplayground.trynnity.NoticiasFragment"
+        android:label="Notícias" />
+
+    <fragment
         android:id="@+id/nav_config"
         android:name="com.druk.lmplayground.trynnity.ConfigFragment"
         android:label="Configurações" />

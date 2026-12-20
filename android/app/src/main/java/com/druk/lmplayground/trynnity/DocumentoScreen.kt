@@ -40,7 +40,7 @@ fun DocumentoScreen(documento: DocumentoLegal, aoVoltar: () -> Unit) {
             "Ao usar a Trynnity, você concorda com estes termos.",
             listOf(
                 Secao("O que é a Trynnity", "Uma assistente de voz que roda no celular, com IA na nuvem (usando a sua chave ou conta) ou com um modelo local offline."),
-                Secao("Sua chave de API", "Você é responsável pela sua chave e pelos custos cobrados pelo provedor (OpenAI ou Google). A Trynnity não cobra pelo uso."),
+                Secao("Sua chave de API", "Você é responsável pela sua chave e pelos custos cobrados pelo provedor escolhido (Google, Groq, OpenRouter, Anthropic ou OpenAI). A Trynnity não cobra pelo uso."),
                 Secao("Uso permitido", "[DEFINIR — ex.: proibido usar para atividades ilegais ou para prejudicar outras pessoas]."),
                 Secao("Limites da IA", "A IA pode errar. Confira informações importantes, principalmente de saúde, dinheiro e leis."),
                 Secao("Permissões do celular", "O app só acessa agenda, contatos e outras áreas com a sua autorização, que pode ser retirada a qualquer momento."),
@@ -57,7 +57,7 @@ fun DocumentoScreen(documento: DocumentoLegal, aoVoltar: () -> Unit) {
                 Secao("Para que usamos", "Entender e responder seus pedidos, executar rotinas, mostrar alertas da sua região e gerar os relatórios do celular."),
                 Secao("Base legal", "[CONSENTIMENTO / EXECUÇÃO DO SERVIÇO — DEFINIR COM ADVOGADO]."),
                 Secao("Onde ficam os dados", "Conversas, memória, rotinas e a chave de API ficam guardadas só neste celular. Não há servidor da Trynnity."),
-                Secao("Compartilhamento", "Quando você usa a IA na nuvem, o texto do pedido é enviado ao provedor escolhido (OpenAI ou Google), que segue a política dele. Com o modelo local, nada sai do celular."),
+                Secao("Compartilhamento", "Quando você usa a IA na nuvem, o texto do pedido é enviado ao provedor escolhido (Google, Groq, OpenRouter, Anthropic ou OpenAI), que segue a política dele. Com o modelo local, nada sai do celular. Para o mapa e o tempo, a localização aproximada é enviada à Open-Meteo; terremotos (USGS), tempestades (NASA) e notícias (Google Notícias e os sites que você adicionar) são só baixados, sem enviar dados seus."),
                 Secao("Por quanto tempo", "Até você apagar no app ou desinstalar. [DEFINIR SE HÁ OUTRO PRAZO]."),
                 Secao("Seus direitos", "Confirmar o tratamento, acessar, corrigir, apagar, levar seus dados para outro serviço e retirar o consentimento, nas Configurações ou pelo contato do item 1."),
                 Secao("Segurança", "Dados guardados na área privada do app, sem backup automático na nuvem."),

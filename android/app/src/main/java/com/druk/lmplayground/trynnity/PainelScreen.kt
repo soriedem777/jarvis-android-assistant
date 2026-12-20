@@ -21,7 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
@@ -31,6 +37,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -39,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -47,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.druk.lmplayground.R
+import kotlinx.coroutines.delay
 import java.util.Calendar
 
 private data class AcaoRapida(
@@ -58,7 +71,7 @@ private data class AcaoRapida(
     val aoTocar: () -> Unit,
 )
 
-/** Painel principal do Trynnity (tela A da referência). */
+/** Painel principal do Trynnity (tela A da referência), só com dados reais. */
 @Composable
 fun PainelScreen(
     nome: String,
@@ -66,17 +79,32 @@ fun PainelScreen(
     aoModoLive: () -> Unit,
     aoModelos: () -> Unit,
     aoConfiguracoes: () -> Unit,
+    aoMapa: () -> Unit,
+    aoNoticias: () -> Unit,
     aoEmBreve: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    TrynnityConfig.garantirCarregado(context)
+    Atividades.carregar(context)
     val hora = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val saudacao = when (hora) {
         in 5..11 -> "Bom dia"
         in 12..17 -> "Boa tarde"
         else -> "Boa noite"
     }
+    var status by remember { mutableStateOf(StatusCelular.ler(context)) }
+    var situacao by remember { mutableStateOf(DadosMundo.ultimaSituacao()) }
+    LaunchedEffect(Unit) {
+        situacao = runCatching { DadosMundo.situacao(context) }.getOrNull() ?: situacao
+    }
+    LaunchedEffect(Unit) {
+        while (true) { status = StatusCelular.ler(context); delay(30_000) }
+    }
 
     val acoes = listOf(
-        AcaoRapida("Conversar por texto", "Nuvem com troca automática", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
+        AcaoRapida("Conversar", "Texto · nuvem ou offline", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
+        AcaoRapida("Notícias", "Google · seus sites · ouvir", Icons.Outlined.Newspaper, TCores.AzulNeon, false, aoNoticias),
+        AcaoRapida("Mapa de alertas", "Terremotos · tempestades", Icons.Outlined.Public, TCores.Vermelho, false, aoMapa),
         AcaoRapida("Modelo local", "Baixar e escolher (offline)", Icons.Outlined.Memory, TCores.Verde, false, aoModelos),
         AcaoRapida("Rotinas", "Sempre que… · Automático", Icons.Outlined.Sync, TCores.Roxo, true) { aoEmBreve("Rotinas") },
         AcaoRapida("Agenda", "Compromissos · Lembretes", Icons.Outlined.CalendarMonth, TCores.Amarelo, true) { aoEmBreve("Agenda") },
@@ -92,8 +120,8 @@ fun PainelScreen(
                 .weight(1f)
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Cabeçalho
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,6 +135,10 @@ fun PainelScreen(
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Bem-vindo de volta", fontSize = 11.sp, color = TCores.Cinza)
                     Text(nome, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TCores.Branco)
+                    Text(
+                        if (status.internet != "sem internet") "● Online" else "● Offline",
+                        fontSize = 11.sp, color = if (status.internet != "sem internet") TCores.Verde else TCores.Amarelo,
+                    )
                 }
                 IconButton(onClick = aoConfiguracoes) {
                     Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = TCores.Ciano)
@@ -115,46 +147,90 @@ fun PainelScreen(
 
             // Saudação
             PainelNeon {
+                Text(saudacao, fontSize = 13.sp, color = TCores.CinzaClaro)
+                Text(nome, style = EstiloTitulo, fontSize = 22.sp, color = TCores.Branco)
                 Text(
-                    "$saudacao, $nome".uppercase(), style = EstiloTitulo, fontSize = 15.sp, color = TCores.Branco,
-                )
-                Text(
-                    "Toque no microfone para falar comigo por voz, ou escolha uma ação abaixo.",
+                    "Toque no microfone para falar comigo, ou escolha uma ação abaixo.",
                     fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
                 )
             }
 
-            // Guardiã
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(460.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, TCores.Ciano.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.trynnity_guardia),
-                    contentDescription = "Trynnity, guardiã androide de armadura preta e capa longa, com cérebro holográfico azul sobre a mão",
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.6f),
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // Guardiã + status do celular
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, TCores.Fundo.copy(alpha = 0.92f))))
-                )
-                Text(
-                    "Versão de teste 0.1",
-                    fontSize = 12.sp, color = TCores.Ciano,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(14.dp)
-                        .border(1.dp, TCores.Ciano.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                        .weight(1f)
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, TCores.Ciano.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.trynnity_guardia),
+                        contentDescription = "Trynnity, guardiã androide de armadura preta e capa longa, com cérebro holográfico azul sobre a mão",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.5f),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().height(90.dp).align(Alignment.BottomCenter)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, TCores.Fundo.copy(alpha = 0.92f))))
+                    )
+                    Text(
+                        "Versão de teste 0.2",
+                        fontSize = 11.sp, color = TCores.Ciano,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .border(1.dp, TCores.Ciano.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                PainelNeon(Modifier.weight(1f).height(340.dp)) {
+                    TituloSecao("Status do celular")
+                    LinhaStatus("Bateria", status.bateria, status.corBateria)
+                    LinhaStatus("Espaço livre", status.espaco, status.corEspaco)
+                    LinhaStatus("Internet", status.internet, if (status.internet == "sem internet") TCores.Amarelo else TCores.Verde)
+                    LinhaStatus("IA", status.ia, TCores.Verde)
+                    LinhaStatus("Segurança Android", status.patch, status.corPatch)
+                    Text("Dados reais do aparelho.", fontSize = 10.sp, color = TCores.Cinza)
+                }
+            }
+
+            // Mapa
+            PainelNeon {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TituloSecao("Mapa de alertas", TCores.Ciano)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        situacao?.let { "${it.terremotos.size} terremotos · ${it.tempestades.size} tempestades" } ?: "carregando…",
+                        fontSize = 11.sp, color = TCores.CinzaClaro,
+                    )
+                }
+                MapaMundi(situacao, regiao = false, modifier = Modifier.fillMaxWidth().height(170.dp), aoTocar = aoMapa)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PontoLegenda(TCores.Vermelho, "Terremoto")
+                    PontoLegenda(Color(0xFF39A0FF), "Tempestade")
+                    PontoLegenda(TCores.Verde, "Você")
+                }
+            }
+
+            // Atividades recentes (reais)
+            PainelNeon {
+                TituloSecao("Atividades recentes")
+                if (Atividades.itens.isEmpty()) {
+                    Text("Nada ainda. Converse com a Trynnity e o que ela fizer aparece aqui.", fontSize = 13.sp, color = TCores.CinzaClaro)
+                }
+                Atividades.itens.take(4).forEach { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val (icone, cor) = iconeAtividade(a.tipo)
+                        Icon(icone, contentDescription = null, tint = cor, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.size(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.texto, fontSize = 13.sp, color = TCores.Branco)
+                            Text(Atividades.haQuanto(a.quando), fontSize = 11.sp, color = TCores.Cinza)
+                        }
+                    }
+                }
             }
 
             // Ações rápidas
@@ -165,15 +241,31 @@ fun PainelScreen(
                 }
             }
 
-            // Aviso honesto do que ainda falta
-            PainelNeon(corBorda = TCores.Amarelo.copy(alpha = 0.5f)) {
-                TituloSecao("Em construção", TCores.Amarelo)
+            // Barra "Olá, Trynnity"
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(TCores.Fundo2)
+                    .border(1.dp, TCores.Ciano.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                    .clickable(role = Role.Button, onClick = aoModoLive)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = TCores.Roxo, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Olá, Trynnity!", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TCores.Branco)
+                    Text("Como posso ajudar você hoje?", fontSize = 12.sp, color = TCores.CinzaClaro)
+                }
                 Text(
-                    "Rotinas e memória, agenda, notícias, mapa de alertas e saúde do celular chegam nas próximas versões.",
-                    fontSize = 13.sp, color = TCores.CinzaClaro, lineHeight = 19.sp,
+                    "Começar a falar", fontSize = 13.sp, color = TCores.Ciano,
+                    modifier = Modifier
+                        .border(1.dp, TCores.Ciano, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
         }
 
         BarraTrynnity(
@@ -181,10 +273,36 @@ fun PainelScreen(
             aoInicio = {},
             aoRotinas = { aoEmBreve("Rotinas") },
             aoMicrofone = aoModoLive,
-            aoNoticias = { aoEmBreve("Notícias") },
+            aoNoticias = aoNoticias,
             aoMais = aoConfiguracoes,
         )
     }
+}
+
+@Composable
+private fun LinhaStatus(rotulo: String, valor: String, cor: Color) {
+    Column {
+        Text(rotulo, fontSize = 11.sp, color = TCores.Cinza)
+        Text(valor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cor, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun PontoLegenda(cor: Color, texto: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(cor))
+        Spacer(Modifier.size(5.dp))
+        Text(texto, fontSize = 11.sp, color = TCores.CinzaClaro)
+    }
+}
+
+private fun iconeAtividade(t: TipoAtividade): Pair<ImageVector, Color> = when (t) {
+    TipoAtividade.NUVEM -> Icons.Outlined.Cloud to TCores.Ciano
+    TipoAtividade.CELULAR -> Icons.Outlined.Memory to TCores.Verde
+    TipoAtividade.MEMORIA -> Icons.Outlined.Bookmark to TCores.Roxo
+    TipoAtividade.FALHA -> Icons.Outlined.ErrorOutline to TCores.Amarelo
+    TipoAtividade.NOTICIAS -> Icons.Outlined.Newspaper to TCores.AzulNeon
+    TipoAtividade.MAPA -> Icons.Outlined.Public to TCores.Vermelho
 }
 
 @Composable

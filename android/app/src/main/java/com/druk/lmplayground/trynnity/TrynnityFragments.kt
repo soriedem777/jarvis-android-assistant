@@ -36,6 +36,8 @@ class PainelFragment : Fragment() {
                     aoModoLive = { findNavController().navigate(R.id.nav_live) },
                     aoModelos = { findNavController().navigate(R.id.nav_models) },
                     aoConfiguracoes = { findNavController().navigate(R.id.nav_config) },
+                    aoMapa = { findNavController().navigate(R.id.nav_mapa) },
+                    aoNoticias = { findNavController().navigate(R.id.nav_noticias) },
                     aoEmBreve = { nome ->
                         Toast.makeText(requireContext(), "$nome chega numa próxima versão.", Toast.LENGTH_SHORT).show()
                     },
@@ -217,6 +219,43 @@ class ModoLiveFragment : Fragment() {
                     aoVoltar = { findNavController().popBackStack() },
                     aoTeclado = { findNavController().navigate(R.id.nav_conversa) },
                     aoAbrirOffline = { findNavController().navigate(R.id.nav_config) },
+                )
+            }
+        }
+    }
+}
+
+/** Mapa de alertas: terremotos, tempestades e o tempo da sua região. */
+class MapaFragment : Fragment() {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme { MapaScreen(aoVoltar = { findNavController().popBackStack() }) }
+        }
+    }
+}
+
+/** Notícias: Google Notícias e os sites escolhidos pelo usuário. */
+class NoticiasFragment : Fragment() {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                NoticiasScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoModoLive = { findNavController().navigate(R.id.nav_live) },
+                    aoMais = { findNavController().navigate(R.id.nav_config) },
+                    aoEmBreve = { nome ->
+                        Toast.makeText(requireContext(), "$nome chega numa próxima versão.", Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }

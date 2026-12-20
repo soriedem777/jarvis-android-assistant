@@ -279,8 +279,9 @@ object ClienteIa {
             base.append(". Se perguntarem a hora de uma cidade no mesmo fuso do celular, responda com essa hora.")
         }
         base.append(MemoriaTrynnity.paraPrompt(context))
-        base.append("\n\nLimites atuais: você ainda não abre apps, não lê a agenda, não vê notícias e não busca na internet. ")
-            .append("Só nesses casos diga que a função chega numa próxima versão. Não invente notícias, preços ou resultados.")
+        base.append("\n\nLimites atuais: você ainda não abre apps, não lê a agenda e não pesquisa na internet em geral. ")
+            .append("Notícias, terremotos, tempestades e o tempo local só quando vierem dados reais nestas instruções; sem eles, diga que não conseguiu buscar. ")
+            .append("Para o que ainda não existe, diga que a função chega numa próxima versão. Não invente notícias, preços ou resultados.")
         return base.toString()
     }
 
@@ -291,7 +292,7 @@ object ClienteIa {
     suspend fun responder(context: Context, historicoCompleto: List<MensagemIa>): RespostaIa {
         TrynnityConfig.garantirCarregado(context)
         val historico = historicoCompleto.takeLast(20).dropWhile { it.papel != "user" }
-        val sistema = promptDoSistema(context)
+        val sistema = promptDoSistema(context) + dadosAoVivo(context, historico.lastOrNull { it.papel == "user" }?.texto.orEmpty())
         val avisos = mutableListOf<String>()
         val daNuvem = if (temInternet(context)) {
             nuvem(context, sistema, historico, avisos)
@@ -300,9 +301,35 @@ object ClienteIa {
             null
         }
         val r = daNuvem ?: local(context, sistema, historico, avisos)
-        val texto = r.texto ?: return r
+        val texto = r.texto
+        if (texto == null) {
+            Atividades.registrar(context, TipoAtividade.FALHA, "Não consegui responder")
+            return r
+        }
         val (limpo, aviso) = MemoriaTrynnity.processar(context, texto)
+        if (r.noCelular) Atividades.registrar(context, TipoAtividade.CELULAR, "Respondeu offline com ${r.modelo.orEmpty()}")
+        else Atividades.registrar(context, TipoAtividade.NUVEM, "Respondeu via ${r.provedor?.rotulo.orEmpty()}")
+        if (aviso != null) Atividades.registrar(context, TipoAtividade.MEMORIA, aviso.replaceFirstChar { it.uppercase() })
         return r.copy(texto = limpo, avisos = r.avisos + listOfNotNull(aviso))
+    }
+
+    private val sobreNoticias = Regex("not[íi]cia|manchete|aconteceu hoje|novidades do dia", RegexOption.IGNORE_CASE)
+    private val sobreMundo = Regex("terremoto|sismo|tremor|tempestade|furac[ãa]o|ciclone|tuf[ãa]o|clima|tempo (agora|hoje|aqui|l[áa] fora)|vai chover|chuva|temperatura|quantos graus|calor|frio", RegexOption.IGNORE_CASE)
+
+    /** Busca notícias ou alertas reais quando a pergunta pede, para a IA não inventar. */
+    private suspend fun dadosAoVivo(context: Context, pergunta: String): String {
+        if (pergunta.isBlank() || !temInternet(context)) return ""
+        val sb = StringBuilder()
+        if (sobreNoticias.containsMatchIn(pergunta)) {
+            val lista = kotlinx.coroutines.withTimeoutOrNull(12_000) { runCatching { Noticias.buscar(context) }.getOrNull() }
+            sb.append(Noticias.resumoParaIa(lista.orEmpty()))
+            if (!lista.isNullOrEmpty()) Atividades.registrar(context, TipoAtividade.NOTICIAS, "Leu ${minOf(10, lista.size)} manchetes")
+        }
+        if (sobreMundo.containsMatchIn(pergunta)) {
+            val s = kotlinx.coroutines.withTimeoutOrNull(12_000) { runCatching { DadosMundo.situacao(context) }.getOrNull() }
+            if (s != null) sb.append(DadosMundo.resumoParaIa(s))
+        }
+        return sb.toString()
     }
 
     private suspend fun nuvem(
