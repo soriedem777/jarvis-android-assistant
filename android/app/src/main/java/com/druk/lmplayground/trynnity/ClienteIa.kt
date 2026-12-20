@@ -131,6 +131,7 @@ object ClienteIa {
         sistema: String,
         historico: List<MensagemIa>,
     ): String = withContext(Dispatchers.IO) {
+        val chave = chave.trim().replace("\n", "").replace("\r", "")
         val msgs = historico.takeLast(20).dropWhile { it.papel != "user" }
         val pedido = when (p) {
             ProvedorIa.ANTHROPIC -> {
@@ -180,9 +181,16 @@ object ClienteIa {
                     .filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }
             }
             ProvedorIa.GEMINI -> {
-                val partes = json.optJSONArray("candidates")?.optJSONObject(0)
-                    ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-                (0 until partes.length()).joinToString("") { partes.getJSONObject(it).optString("text") }
+                val candidato = json.optJSONArray("candidates")?.optJSONObject(0)
+                if (candidato == null) {
+                    val bloqueio = json.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                    throw ErroIa(if (bloqueio.isNotBlank()) "pedido bloqueado ($bloqueio)" else "respondeu sem conteúdo")
+                }
+                val partes = candidato.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+                (0 until partes.length()).mapNotNull { partes.optJSONObject(it) }
+                    .filter { !it.optBoolean("thought", false) }
+                    .joinToString("") { it.optString("text") }
+                    .ifBlank { throw ErroIa("respondeu sem texto (${candidato.optString("finishReason")})") }
             }
             else -> json.optJSONArray("choices")?.optJSONObject(0)
                 ?.optJSONObject("message")?.optString("content").orEmpty()
@@ -279,8 +287,12 @@ object ClienteIa {
                 return RespostaIa(texto, p, modelo, avisos, semNuvem = false)
             } catch (e: ErroIa) {
                 avisos += "${p.rotulo}: ${e.motivo}"
-            } catch (e: Exception) {
-                avisos += "${p.rotulo}: resposta inesperada"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.w("Trynnity", "Falha inesperada em ${p.name}", e)
+                val detalhe = (e.message ?: "").replace("\n", " ").take(140)
+                avisos += "${p.rotulo}: erro inesperado (${e.javaClass.simpleName}${if (detalhe.isNotBlank()) ": $detalhe" else ""})"
             }
         }
         return RespostaIa(null, null, null, avisos, semNuvem = true)
