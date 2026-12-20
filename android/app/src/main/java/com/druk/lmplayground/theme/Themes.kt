@@ -114,6 +114,6 @@ fun PlaygroundTheme(
     )
 }
 
-// Esquemas antigos do LM Playground mantidos só como referência.
+// Esquemas antigos (app base) mantidos só como referência.
 @Suppress("unused")
 private val legacySchemes = listOf(PlaygroundDarkColorScheme, PlaygroundLightColorScheme)

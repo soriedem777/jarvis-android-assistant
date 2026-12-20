@@ -79,9 +79,15 @@
         <action
             android:id="@+id/action_settings_to_faq"
             app:destination="@id/nav_faq" />
+        <!-- Trynnity: abre a nossa Política de Privacidade, não a do app antigo -->
         <action
             android:id="@+id/action_settings_to_privacy_policy"
-            app:destination="@id/nav_privacy_policy" />
+            app:destination="@id/nav_documento">
+            <argument
+                android:name="documento"
+                android:defaultValue="PRIVACIDADE"
+                app:argType="string" />
+        </action>
         <action
             android:id="@+id/action_settings_to_system_prompts"
             app:destination="@id/nav_system_prompts" />
