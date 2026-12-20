@@ -47,6 +47,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -263,7 +268,7 @@ private fun Balao(item: ItemConversa, aoAbrirOffline: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(if (meu) "Você" else "Trynnity", fontSize = 11.sp, color = if (meu) TCores.Cinza else TCores.Verde)
-            Text(item.texto, fontSize = 15.sp, color = TCores.Branco, lineHeight = 21.sp)
+            Text(textoComNegrito(item.texto), fontSize = 15.sp, color = TCores.Branco, lineHeight = 21.sp)
             if (item.semNuvem) {
                 OutlinedButton(
                     onClick = { aoAbrirOffline("") },
@@ -274,6 +279,23 @@ private fun Balao(item: ItemConversa, aoAbrirOffline: (String) -> Unit) {
         if (item.rodape.isNotBlank()) {
             Text(item.rodape, fontSize = 11.sp, color = TCores.Cinza, lineHeight = 15.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+    }
+}
+
+/** Mostra **negrito** em markdown como negrito de verdade e remove os símbolos que sobram. */
+private fun textoComNegrito(bruto: String): AnnotatedString {
+    val limpo = bruto
+        .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
+        .replace(Regex("^\\s*[-*]\\s+", RegexOption.MULTILINE), "• ")
+    return buildAnnotatedString {
+        val partes = limpo.split("**")
+        partes.forEachIndexed { i, parte ->
+            if (i % 2 == 1 && i < partes.lastIndex) {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(parte) }
+            } else {
+                append(if (i % 2 == 1) "**$parte" else parte)
+            }
         }
     }
 }

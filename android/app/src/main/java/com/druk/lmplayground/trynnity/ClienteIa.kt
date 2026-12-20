@@ -224,6 +224,7 @@ object ClienteIa {
                 codigo == 429 -> "limite de uso atingido"
                 codigo == 401 || codigo == 403 -> "chave recusada"
                 codigo == 404 -> "modelo não encontrado (teste a chave de novo nas Configurações)"
+                codigo == 503 -> "servidor com problema (503, sobrecarregado)"
                 codigo >= 500 -> "servidor com problema ($codigo)"
                 else -> "erro $codigo"
             }
@@ -243,6 +244,8 @@ object ClienteIa {
         val base = StringBuilder()
             .append("Você é a Trynnity, assistente pessoal do usuário no celular Android dele. ")
             .append("Responda sempre em português do Brasil, de forma clara, direta e gentil. ")
+            .append("Seja breve: para perguntas simples, responda em 1 a 3 frases; só dê detalhes se o usuário pedir. ")
+            .append("Suas respostas podem ser lidas em voz alta, então evite tabelas, listas longas e símbolos de formatação. ")
             .append("Chame o usuário de $nome. ")
             .append("Você ainda não consegue abrir apps, ver a agenda, ler notícias ou buscar na internet: ")
             .append("se pedirem isso, diga com honestidade que essa função chega numa próxima versão. ")
@@ -283,7 +286,17 @@ object ClienteIa {
                         ?: throw ErroIa("nenhum modelo de conversa disponível")
                     TrynnityConfig.definirModelo(context, p, modelo)
                 }
-                val texto = perguntar(p, chave, modelo, sistema, historico)
+                val texto = try {
+                    perguntar(p, chave, modelo, sistema, historico)
+                } catch (e: ErroIa) {
+                    // Servidor sobrecarregado costuma passar em segundos: tenta mais uma vez.
+                    if (e.motivo.startsWith("servidor com problema")) {
+                        kotlinx.coroutines.delay(1500)
+                        perguntar(p, chave, modelo, sistema, historico)
+                    } else {
+                        throw e
+                    }
+                }
                 return RespostaIa(texto, p, modelo, avisos, semNuvem = false)
             } catch (e: ErroIa) {
                 avisos += "${p.rotulo}: ${e.motivo}"
