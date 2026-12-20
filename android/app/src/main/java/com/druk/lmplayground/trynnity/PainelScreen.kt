@@ -256,10 +256,10 @@ fun PainelScreen(
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Olá, Trynnity!", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TCores.Branco)
-                    Text("Como posso ajudar você hoje?", fontSize = 12.sp, color = TCores.CinzaClaro)
+                    Text("Como posso ajudar?", fontSize = 12.sp, color = TCores.CinzaClaro, maxLines = 1)
                 }
                 Text(
-                    "Começar a falar", fontSize = 13.sp, color = TCores.Ciano,
+                    "Falar", fontSize = 13.sp, color = TCores.Ciano,
                     modifier = Modifier
                         .border(1.dp, TCores.Ciano, RoundedCornerShape(20.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
