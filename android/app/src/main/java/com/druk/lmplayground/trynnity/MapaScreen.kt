@@ -5,12 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -64,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,9 +98,15 @@ fun MapaMundi(
     val lugar = situacao?.lugar ?: DadosMundo.PADRAO
     val vista = if (regiao) vistaRegiao(lugar) else VISTA_MUNDO
     val pulsar = !TrynnityConfig.reduzirAnimacoes.value
-    val fase by rememberInfiniteTransition(label = "pulso").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "fase",
-    )
+    // Relógio próprio (não depende da "escala de animação" do Android, que em alguns
+    // celulares, como Oppo com economia de energia, congela as animações e deixa os pontos parados).
+    val agora by produceState(System.currentTimeMillis(), pulsar) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(if (pulsar) 40L else 60_000L)
+        }
+    }
+    val fase = (agora % 1600L) / 1600f
     val nQuakes = situacao?.terremotos?.size ?: 0
     val nStorms = situacao?.tempestades?.size ?: 0
     val descricao = if (regiao) "Mapa da região de ${lugar.nome}" else "Mapa mundi com $nQuakes terremotos e $nStorms tempestades"
@@ -142,8 +144,17 @@ fun MapaMundi(
             }
             situacao?.terremotos?.forEach { q ->
                 if (p.dentro(q.lat, q.lon)) {
-                    val r = ((q.magnitude - 2.0).coerceAtLeast(0.3) * if (regiao) 3.2 else 1.6).toFloat()
-                    ponto(Offset(p.x(q.lon), p.y(q.lat)), TCores.Vermelho, r, (f + (q.quando % 7) / 7f) % 1f)
+                    val r = ((q.magnitude - 2.0).coerceAtLeast(0.6) * if (regiao) 3.2 else 1.8).toFloat()
+                    val c = Offset(p.x(q.lon), p.y(q.lat))
+                    val recente = agora - q.quando in 0L..DIA_MS
+                    if (recente && pulsar) {
+                        // Terremoto das últimas 24 h: o ponto pisca e solta uma onda.
+                        val fq = (f + (q.quando % 5) / 10f) % 1f
+                        pontoPiscando(c, TCores.Vermelho, r, fq)
+                    } else {
+                        // Mais antigo que 24 h (ou animações reduzidas): ponto parado.
+                        drawCircle(TCores.Vermelho.copy(alpha = if (recente) 1f else 0.45f), radius = r, center = c)
+                    }
                 }
             }
             if (p.dentro(lugar.lat, lugar.lon)) {
@@ -159,6 +170,16 @@ fun MapaMundi(
             )
         }
     }
+}
+
+private const val DIA_MS = 24L * 60 * 60 * 1000
+
+/** Ponto que pisca (aceso / quase apagado) com uma onda saindo dele. */
+private fun DrawScope.pontoPiscando(c: Offset, cor: Color, raio: Float, fase: Float) {
+    drawCircle(cor.copy(alpha = 0.6f * (1f - fase)), radius = raio + raio * 3f * fase, center = c, style = Stroke(1.5f))
+    val aceso = fase < 0.55f
+    drawCircle(cor.copy(alpha = if (aceso) 0.35f else 0.08f), radius = raio * 2f, center = c)
+    drawCircle(cor.copy(alpha = if (aceso) 1f else 0.2f), radius = raio, center = c)
 }
 
 private fun DrawScope.ponto(c: Offset, cor: Color, raio: Float, fase: Float) {
