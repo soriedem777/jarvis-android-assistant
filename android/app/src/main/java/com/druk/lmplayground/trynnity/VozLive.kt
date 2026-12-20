@@ -14,6 +14,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -38,6 +39,7 @@ class VozLive(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var ttsPronto = false
     private var semEntendimentoSeguidos = 0
+    private var pedido: Job? = null
 
     fun iniciar() {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -77,11 +79,16 @@ class VozLive(private val context: Context) {
             EstadoLive.PARADO, EstadoLive.PAUSADO -> { semEntendimentoSeguidos = 0; ouvir() }
             EstadoLive.OUVINDO -> { reconhecedor?.stopListening() }
             EstadoLive.FALANDO -> { tts?.stop(); ouvir() }
-            EstadoLive.PENSANDO -> Unit
+            EstadoLive.PENSANDO -> {
+                pedido?.cancel()
+                aviso.value = "Pedido cancelado. Pode falar de novo."
+                ouvir()
+            }
         }
     }
 
     fun pausar() {
+        pedido?.cancel()
         reconhecedor?.cancel()
         tts?.stop()
         parcial.value = ""
@@ -91,7 +98,6 @@ class VozLive(private val context: Context) {
     private fun ouvir() {
         val r = reconhecedor ?: run { estado.value = EstadoLive.PARADO; return }
         parcial.value = ""
-        aviso.value = null
         estado.value = EstadoLive.OUVINDO
         if (TrynnityConfig.vibrarAoOuvir.value) vibrar()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -115,8 +121,9 @@ class VozLive(private val context: Context) {
         HistoricoConversa.carregar(context)
         HistoricoConversa.itens += ItemConversa("user", pergunta)
         HistoricoConversa.salvar(context)
+        aviso.value = null
         estado.value = EstadoLive.PENSANDO
-        escopo.launch {
+        pedido = escopo.launch {
             val r = ClienteIa.responder(context, HistoricoConversa.paraIa())
             val resposta = r.texto
             if (resposta != null) {

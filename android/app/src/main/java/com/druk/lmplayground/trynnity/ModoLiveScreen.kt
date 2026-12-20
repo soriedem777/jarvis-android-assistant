@@ -100,7 +100,7 @@ fun ModoLiveScreen(
     val (rotulo, dica, cor) = when (estado) {
         EstadoLive.PARADO -> Triple("Pronta", "Toque no microfone e fale.", TCores.Ciano)
         EstadoLive.OUVINDO -> Triple("Ouvindo…", "Fale naturalmente. Toque para terminar.", TCores.Ciano)
-        EstadoLive.PENSANDO -> Triple("Pensando…", "Buscando a resposta na nuvem.", Color(0xFFA99CFF))
+        EstadoLive.PENSANDO -> Triple("Pensando…", "Buscando a resposta na nuvem. Toque no microfone para cancelar.", Color(0xFFA99CFF))
         EstadoLive.FALANDO -> Triple("Falando…", "Toque no microfone para interromper e falar.", TCores.Verde)
         EstadoLive.PAUSADO -> Triple("Pausada", "Ela não está ouvindo. Toque no microfone para voltar.", TCores.Cinza)
     }

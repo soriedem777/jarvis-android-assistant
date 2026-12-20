@@ -38,9 +38,11 @@ data class RespostaIa(
  * GPT, Groq e OpenRouter usam o formato da OpenAI; Claude e Gemini têm formato próprio.
  */
 object ClienteIa {
+    // Tempo máximo por pedido: se um provedor travar, a Trynnity passa logo para o próximo.
     private val cliente = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .build()
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -203,6 +205,8 @@ object ClienteIa {
     private fun executar(pedido: Request): String {
         val resposta = try {
             cliente.newCall(pedido).execute()
+        } catch (e: java.io.InterruptedIOException) {
+            throw ErroIa("demorou demais para responder")
         } catch (e: IOException) {
             throw ErroIa("sem conexão")
         }
@@ -210,6 +214,8 @@ object ClienteIa {
         val sucesso = resposta.isSuccessful
         val corpo = try {
             resposta.body?.string().orEmpty()
+        } catch (e: java.io.InterruptedIOException) {
+            throw ErroIa("demorou demais para responder")
         } catch (e: IOException) {
             throw ErroIa("conexão interrompida")
         } finally {
@@ -291,7 +297,7 @@ object ClienteIa {
                     perguntar(p, chave, modelo, sistema, historico)
                 } catch (e: ErroIa) {
                     // Servidor sobrecarregado costuma passar em segundos: tenta mais uma vez.
-                    if (e.motivo.startsWith("servidor com problema")) {
+                    if (e.motivo.startsWith("servidor com problema (503")) {
                         kotlinx.coroutines.delay(1500)
                         perguntar(p, chave, modelo, sistema, historico)
                     } else {

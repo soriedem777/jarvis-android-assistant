@@ -123,6 +123,7 @@ fun ConversaScreen(
     val lista = rememberLazyListState()
     var texto by remember { mutableStateOf("") }
     var pensando by remember { mutableStateOf(false) }
+    var pedido by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val itens = HistoricoConversa.itens
 
     LaunchedEffect(itens.size, pensando) {
@@ -137,7 +138,7 @@ fun ConversaScreen(
         itens += ItemConversa("user", pergunta)
         HistoricoConversa.salvar(context)
         pensando = true
-        escopo.launch {
+        pedido = escopo.launch {
             val r = ClienteIa.responder(context, HistoricoConversa.paraIa())
             if (r.texto != null) {
                 val rodape = buildString {
@@ -211,6 +212,10 @@ fun ConversaScreen(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                         CircularProgressIndicator(color = TCores.Ciano, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         Text("  Pensando…", color = TCores.CinzaClaro, fontSize = 14.sp)
+                        androidx.compose.material3.TextButton(onClick = {
+                            pedido?.cancel()
+                            pensando = false
+                        }) { Text("Cancelar", color = TCores.Ciano) }
                     }
                 }
             }
