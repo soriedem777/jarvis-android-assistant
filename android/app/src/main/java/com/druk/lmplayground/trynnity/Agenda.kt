@@ -216,8 +216,12 @@ object Agenda {
                 "(para dia inteiro use \"dia_inteiro\":true e \"inicio\":\"AAAA-MM-DD\"). " +
                 "Para alterar um compromisso da lista, use o id dele e só os campos que mudam: " +
                 "[[AGENDA_MUDAR: {\"id\":123,\"inicio\":\"AAAA-MM-DD HH:MM\",\"fim\":\"AAAA-MM-DD HH:MM\",\"titulo\":\"…\"}]]. " +
-                "Para apagar, só se o usuário pedir claramente: primeiro pergunte 'Confirma que quer apagar …?' e só depois do sim escreva [[AGENDA_APAGAR: {\"id\":123}]]. " +
-                "Se houver dois compromissos parecidos, pergunte qual antes de mudar."
+                "Para apagar, só se o usuário pedir claramente: primeiro pergunte 'Confirma que quer apagar …?' e, quando ele disser sim, escreva NA MESMA RESPOSTA [[AGENDA_APAGAR: {\"ids\":[123]}]] (vários: {\"ids\":[123,124]}). " +
+                "Se houver compromissos repetidos iguais (mesmo título e horário), trate como um só e, ao apagar, inclua todos os ids. " +
+                "Se houver dois diferentes e parecidos, pergunte qual pelo horário ou pelo nome. " +
+                "NUNCA fale os números de id para o usuário; eles são só para as marcas. " +
+                "Nunca diga que agendou, alterou ou apagou sem escrever a marca na mesma resposta; o app confere e confirma depois. " +
+                "Não repita uma marca de algo que já foi feito antes na conversa."
         )
         return sb.toString()
     }

@@ -125,7 +125,11 @@ fun AgendaScreen(aoVoltar: () -> Unit, aoModoLive: () -> Unit) {
                                 .padding(14.dp),
                         ) {
                             Text(c.titulo, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TCores.Branco)
-                            Text(Agenda.descrever(c, comDia = false).substringBefore(":"), fontSize = 13.sp, color = TCores.Ciano)
+                            Text(
+                                if (c.diaInteiro) "dia inteiro"
+                                else SimpleDateFormat("HH:mm", BR).let { f -> "${f.format(Date(c.inicio))} às ${f.format(Date(c.fim))}" },
+                                fontSize = 13.sp, color = TCores.Ciano,
+                            )
                             if (c.local.isNotBlank()) Text(c.local, fontSize = 12.sp, color = TCores.Cinza)
                         }
                     }

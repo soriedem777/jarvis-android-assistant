@@ -321,7 +321,7 @@ object ClienteIa {
         return r.copy(texto = limpo, avisos = r.avisos + listOfNotNull(aviso) + acoes.avisos)
     }
 
-    private val sobreAgenda = Regex("agend|agenda|compromiss|reuni[ãa]o|visita|consulta|marc[ae]r|marquei|evento|lembr[ae]-?me|me lembr|desmarc|remarc|cancel|amanh[ãa]|hoje [àa]s|semana que vem|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|\\d{1,2} ?h", RegexOption.IGNORE_CASE)
+    private val sobreAgenda = Regex("agend|agenda|compromiss|reuni[ãa]o|visita|consulta|marc[ae]r|marquei|evento|lembr[ae]-?me|me lembr|desmarc|remarc|cancel|apag|exclu|remov|amanh[ãa]|hoje [àa]s|semana que vem|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|\\d{1,2} ?h", RegexOption.IGNORE_CASE)
     private val sobreRotina = Regex("rotina|sempre que|todo dia|todos os dias|toda manh[ãa]|quando eu acordar|ao acordar|playlist|spotify", RegexOption.IGNORE_CASE)
 
     private val sobreNoticias = Regex("not[íi]cia|manchete|aconteceu hoje|novidades do dia", RegexOption.IGNORE_CASE)

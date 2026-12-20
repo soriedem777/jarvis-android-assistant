@@ -13,7 +13,7 @@ import java.util.Locale
  * O app confere tudo antes de mexer na agenda; a IA não acessa nada sozinha.
  */
 object Acoes {
-    private val marca = Regex("\\[\\[\\s*(AGENDA_CRIAR|AGENDA_MUDAR|AGENDA_APAGAR|ROTINA_CRIAR)\\s*:\\s*(\\{.*?\\})\\s*]]", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val marca = Regex("\\[\\[\\s*(AGENDA_CRIAR|AGENDA_MUDAR|AGENDA_APAGAR|ROTINA_CRIAR)\\s*:\\s*(\\{.*?\\}(?:\\s*,\\s*\\{.*?\\})*)\\s*]]", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val BR = Locale("pt", "BR")
 
     data class Resultado(val texto: String, val avisos: List<String>, val falhas: List<String>)
@@ -24,16 +24,20 @@ object Acoes {
         marca.findAll(resposta).forEach { m ->
             val tipo = m.groupValues[1].uppercase()
             try {
-                val o = JSONObject(m.groupValues[2])
+                val bruto = m.groupValues[2].trim()
+                // Aceita também vários objetos na mesma marca: {...}, {...}
+                val o = if (bruto.contains("},")) juntar(bruto) else JSONObject(bruto)
                 when (tipo) {
                     "AGENDA_CRIAR" -> avisos += criar(context, o)
                     "AGENDA_MUDAR" -> avisos += mudar(context, o)
                     "AGENDA_APAGAR" -> {
-                        val id = o.optLong("id", -1)
-                        val antes = Agenda.buscar(context, id)
-                        Agenda.apagar(context, id)
-                        avisos += "apaguei da agenda: ${antes?.titulo ?: "compromisso"}"
-                        Atividades.registrar(context, TipoAtividade.AGENDA, "Apagou da agenda: ${antes?.titulo ?: id}")
+                        val ids = idsDe(o).ifEmpty { throw ErroIa("não sei qual compromisso apagar") }
+                        ids.forEach { id ->
+                            val antes = Agenda.buscar(context, id)
+                            Agenda.apagar(context, id)
+                            avisos += "apaguei da agenda: ${antes?.titulo ?: "compromisso"}"
+                            Atividades.registrar(context, TipoAtividade.AGENDA, "Apagou da agenda: ${antes?.titulo ?: id}")
+                        }
                     }
                     "ROTINA_CRIAR" -> avisos += criarRotina(context, o)
                 }
@@ -43,8 +47,35 @@ object Acoes {
                 falhas += "não entendi o pedido de ${if (tipo.startsWith("ROTINA")) "rotina" else "agenda"}"
             }
         }
-        val limpo = resposta.replace(marca, "").trim()
+        var limpo = resposta.replace(marca, "").trim()
+        // A IA disse que mexeu na agenda, mas não mandou o pedido: avisa, para não enganar.
+        if (!marca.containsMatchIn(resposta) && disseQueFez.containsMatchIn(limpo)) {
+            falhas += "na verdade nada foi alterado na agenda; peça de novo"
+        }
+        // Confirmação real, dita pelo app (não pela IA).
+        if (avisos.isNotEmpty()) limpo += "\n\nFeito: " + avisos.joinToString("; ") + "."
         return Resultado(limpo, avisos, falhas)
+    }
+
+    private val disseQueFez = Regex("\\b(agendei|apaguei|apagando|removi|excluí|alterei|remarquei|mudei o hor[áa]rio|criei a rotina)", RegexOption.IGNORE_CASE)
+
+    /** {"id":1} | {"ids":[1,2]} | {"id":[1,2]} | vários objetos → lista de ids. */
+    private fun idsDe(o: JSONObject): List<Long> {
+        val lista = mutableListOf<Long>()
+        listOf("ids", "id").forEach { k ->
+            o.optJSONArray(k)?.let { a -> for (i in 0 until a.length()) a.optLong(i, -1).takeIf { it > 0 }?.let { lista += it } }
+        }
+        if (lista.isEmpty()) o.optLong("id", -1).takeIf { it > 0 }?.let { lista += it }
+        return lista.distinct()
+    }
+
+    private fun juntar(bruto: String): JSONObject {
+        val partes = Regex("\\{.*?\\}", RegexOption.DOT_MATCHES_ALL).findAll(bruto).map { JSONObject(it.value) }.toList()
+        val base = partes.firstOrNull() ?: JSONObject()
+        val ids = org.json.JSONArray()
+        partes.forEach { p -> idsDe(p).forEach { ids.put(it) } }
+        if (ids.length() > 0) base.put("ids", ids)
+        return base
     }
 
     private fun lerDataHora(s: String): Pair<Long, Boolean>? {
@@ -61,6 +92,10 @@ object Acoes {
         if (soData && !diaInteiro) throw ErroIa("faltou a hora do compromisso")
         val fim = lerDataHora(o.optString("fim"))?.first?.takeIf { it > inicio } ?: (inicio + 3600_000L)
         val lembrar = if (o.has("lembrar_min")) o.optInt("lembrar_min", 30) else 30
+        // Já existe igual (mesmo título e horário)? Não cria de novo.
+        Agenda.compromissos(context, inicio - 60_000, inicio + 60_000)
+            .firstOrNull { it.titulo.trim().equals(titulo, ignoreCase = true) && kotlin.math.abs(it.inicio - inicio) < 60_000 }
+            ?.let { return "já estava na agenda: ${Agenda.descrever(it)}" }
         val id = Agenda.criar(context, titulo, inicio, fim, diaInteiro, o.optString("local"), lembrar)
         val desc = Agenda.buscar(context, id)?.let { Agenda.descrever(it) } ?: titulo
         Atividades.registrar(context, TipoAtividade.AGENDA, "Agendou: $titulo")
