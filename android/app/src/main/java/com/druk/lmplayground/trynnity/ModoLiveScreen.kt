@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -141,18 +142,26 @@ fun ModoLiveScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp))
                     .border(1.dp, cor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
             ) {
+                // Guardiã bem escura ao fundo; na frente, o núcleo de energia animado.
                 Image(
                     painter = painterResource(R.drawable.trynnity_guardia),
-                    contentDescription = "Trynnity, guardiã androide",
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alignment = BiasAlignment(0f, -0.7f),
+                    alpha = 0.22f,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, TCores.Fundo))))
+                Box(Modifier.fillMaxSize().background(
+                    Brush.radialGradient(listOf(Color.Transparent, Color(0xEE020609)))
+                ))
+                NucleoVivo(
+                    estado = estado,
+                    nivel = voz.nivel.floatValue,
+                    modifier = Modifier.fillMaxSize().semantics { contentDescription = "Núcleo da Trynnity: $rotulo" },
+                )
             }
 
             // Estado atual

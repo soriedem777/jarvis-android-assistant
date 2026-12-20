@@ -32,6 +32,8 @@ class VozLive(private val context: Context) {
     val estado = mutableStateOf(EstadoLive.PARADO)
     val parcial = mutableStateOf("")
     val aviso = mutableStateOf<String?>(null)
+    /** Volume da voz captada (0..1), para o núcleo animado reagir. */
+    val nivel = androidx.compose.runtime.mutableFloatStateOf(0f)
 
     private val principal = Handler(Looper.getMainLooper())
     private val escopo = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -190,7 +192,9 @@ class VozLive(private val context: Context) {
     private val ouvinte = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {}
         override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) {
+            nivel.floatValue = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+        }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
