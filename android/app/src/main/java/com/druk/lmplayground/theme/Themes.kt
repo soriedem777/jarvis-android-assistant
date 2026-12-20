@@ -4,6 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.druk.lmplayground.trynnity.TrynnityConfig
 import androidx.compose.ui.graphics.Color
 
 private val PlaygroundDarkColorScheme = darkColorScheme(
@@ -107,11 +112,19 @@ fun PlaygroundTheme(
     isDynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = TrynnityColorScheme,
-        typography = PlaygroundTypography,
-        content = content
-    )
+    // Acessibilidade: tamanho do texto escolhido nas Configurações do Trynnity.
+    TrynnityConfig.garantirCarregado(LocalContext.current)
+    val densidade = LocalDensity.current
+    val escala = TrynnityConfig.escalaTexto.floatValue
+    CompositionLocalProvider(
+        LocalDensity provides Density(densidade.density, densidade.fontScale * escala)
+    ) {
+        MaterialTheme(
+            colorScheme = TrynnityColorScheme,
+            typography = PlaygroundTypography,
+            content = content
+        )
+    }
 }
 
 // Esquemas antigos (app base) mantidos só como referência.

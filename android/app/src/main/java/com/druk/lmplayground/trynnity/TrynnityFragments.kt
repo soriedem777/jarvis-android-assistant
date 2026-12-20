@@ -1,5 +1,8 @@
 package com.druk.lmplayground.trynnity
 
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -7,7 +10,9 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.ComposeView
+import androidx.work.WorkManager
 import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
@@ -29,7 +34,7 @@ class PainelFragment : Fragment() {
                     nome = TrynnityPrefs.nome(requireContext()),
                     aoConversar = { findNavController().navigate(R.id.nav_home) },
                     aoModelos = { findNavController().navigate(R.id.nav_models) },
-                    aoConfiguracoes = { findNavController().navigate(R.id.nav_settings) },
+                    aoConfiguracoes = { findNavController().navigate(R.id.nav_config) },
                     aoEmBreve = { nome ->
                         Toast.makeText(requireContext(), "$nome chega numa próxima versão.", Toast.LENGTH_SHORT).show()
                     },
@@ -94,6 +99,78 @@ class DocumentoFragment : Fragment() {
             PlaygroundTheme {
                 DocumentoScreen(documento = documento, aoVoltar = { findNavController().popBackStack() })
             }
+        }
+    }
+}
+
+/** Configurações do Trynnity, incluindo "Excluir minha conta". */
+class ConfigFragment : Fragment() {
+
+    private val confirmarIdentidade = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { resultado ->
+        if (resultado.resultCode == Activity.RESULT_OK) {
+            apagarTudo()
+        } else {
+            Toast.makeText(requireContext(), "Exclusão cancelada.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                ConfigScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoModelos = { findNavController().navigate(R.id.nav_models) },
+                    aoAvancado = { findNavController().navigate(R.id.nav_settings) },
+                    aoTermos = {
+                        findNavController().navigate(R.id.nav_documento, bundleOf(DocumentoFragment.ARG to DocumentoLegal.TERMOS.name))
+                    },
+                    aoPrivacidade = {
+                        findNavController().navigate(R.id.nav_documento, bundleOf(DocumentoFragment.ARG to DocumentoLegal.PRIVACIDADE.name))
+                    },
+                    aoExcluirTudo = { pedirConfirmacaoDoCelular() },
+                )
+            }
+        }
+    }
+
+    /** Segurança extra: pede digital, rosto ou PIN do celular antes de apagar. */
+    @Suppress("DEPRECATION")
+    private fun pedirConfirmacaoDoCelular() {
+        val keyguard = requireContext().getSystemService(KeyguardManager::class.java)
+        val intent = keyguard?.createConfirmDeviceCredentialIntent(
+            "Excluir minha conta",
+            "Confirme que é você para apagar todos os dados da Trynnity",
+        )
+        if (keyguard != null && keyguard.isDeviceSecure && intent != null) {
+            confirmarIdentidade.launch(intent)
+        } else {
+            // Celular sem bloqueio de tela: a confirmação digitada (EXCLUIR) já foi feita.
+            apagarTudo()
+        }
+    }
+
+    /**
+     * Apaga tudo o que a Trynnity guardou neste celular:
+     * 1) cancela tarefas agendadas; 2) destrói a chave mestra do Keystore;
+     * 3) limpa todos os dados do app (banco, preferências, arquivos, cache).
+     * O Android fecha o app ao terminar; na próxima abertura aparece o Primeiro acesso.
+     */
+    private fun apagarTudo() {
+        val ctx = requireContext().applicationContext
+        runCatching { WorkManager.getInstance(ctx).cancelAllWork() }
+        CofreChave.destruirChaveMestra()
+        TrynnityConfig.esquecer()
+        Toast.makeText(ctx, "Apagando seus dados…", Toast.LENGTH_SHORT).show()
+        val ok = ctx.getSystemService(ActivityManager::class.java)?.clearApplicationUserData() ?: false
+        if (!ok) {
+            Toast.makeText(ctx, "Não foi possível apagar tudo. Tente de novo.", Toast.LENGTH_LONG).show()
         }
     }
 }
