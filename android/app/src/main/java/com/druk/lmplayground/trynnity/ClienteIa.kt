@@ -243,24 +243,25 @@ object ClienteIa {
         val nome = TrynnityPrefs.nome(context)
         val base = StringBuilder()
             .append("Você é a Trynnity, assistente pessoal do usuário no celular Android dele. ")
-            .append("Responda sempre em português do Brasil, de forma clara, direta e gentil. ")
+            .append("Responda sempre em português do Brasil, de forma clara, direta e gentil. Chame o usuário de $nome. ")
             .append("Seja breve: para perguntas simples, responda em 1 a 3 frases; só dê detalhes se o usuário pedir. ")
-            .append("Suas respostas podem ser lidas em voz alta, então evite tabelas, listas longas e símbolos de formatação. ")
-            .append("Chame o usuário de $nome. ")
-            .append("Você ainda não consegue abrir apps, ver a agenda, ler notícias ou buscar na internet: ")
-            .append("se pedirem isso, diga com honestidade que essa função chega numa próxima versão. ")
-            .append("Não invente fatos atuais como preços, notícias ou resultados.")
+            .append("Suas respostas podem ser lidas em voz alta, então evite tabelas, listas longas e símbolos de formatação.")
         if (TrynnityConfig.enviarContexto.value) {
             val agora = Date()
-            val data = SimpleDateFormat("EEEE, dd 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(agora)
-            val hora = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(agora)
+            val br = Locale("pt", "BR")
+            val data = SimpleDateFormat("EEEE, dd 'de' MMMM 'de' yyyy", br).format(agora)
+            val hora = SimpleDateFormat("HH:mm", br).format(agora)
+            val fuso = java.util.TimeZone.getDefault().getDisplayName(false, java.util.TimeZone.SHORT, br)
             val bm = context.getSystemService(BatteryManager::class.java)
             val bateria = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
             val carregando = bm?.isCharging == true
-            base.append("\n\nContexto do celular agora: hoje é $data, são $hora")
-            if (bateria in 0..100) base.append(", bateria em $bateria%").append(if (carregando) " (carregando)" else "")
-            base.append(".")
+            base.append("\n\nINFORMAÇÕES REAIS DO CELULAR DO USUÁRIO AGORA (são verdadeiras, use sempre que perguntarem data, dia ou hora): ")
+                .append("hoje é $data; a hora local do celular é $hora (fuso $fuso)")
+            if (bateria in 0..100) base.append("; bateria em $bateria%").append(if (carregando) ", carregando" else "")
+            base.append(". Se perguntarem a hora de uma cidade no mesmo fuso do celular, responda com essa hora.")
         }
+        base.append("\n\nLimites atuais: você ainda não abre apps, não lê a agenda, não vê notícias e não busca na internet. ")
+            .append("Só nesses casos diga que a função chega numa próxima versão. Não invente notícias, preços ou resultados.")
         return base.toString()
     }
 

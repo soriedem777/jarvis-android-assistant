@@ -63,6 +63,7 @@ private data class AcaoRapida(
 fun PainelScreen(
     nome: String,
     aoConversar: () -> Unit,
+    aoModoLive: () -> Unit,
     aoModelos: () -> Unit,
     aoConfiguracoes: () -> Unit,
     aoEmBreve: (String) -> Unit,
@@ -75,7 +76,7 @@ fun PainelScreen(
     }
 
     val acoes = listOf(
-        AcaoRapida("Conversar", "Nuvem com troca automática", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
+        AcaoRapida("Conversar por texto", "Nuvem com troca automática", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
         AcaoRapida("Modelo local", "Baixar e escolher (offline)", Icons.Outlined.Memory, TCores.Verde, false, aoModelos),
         AcaoRapida("Rotinas", "Sempre que… · Automático", Icons.Outlined.Sync, TCores.Roxo, true) { aoEmBreve("Rotinas") },
         AcaoRapida("Agenda", "Compromissos · Lembretes", Icons.Outlined.CalendarMonth, TCores.Amarelo, true) { aoEmBreve("Agenda") },
@@ -118,7 +119,7 @@ fun PainelScreen(
                     "$saudacao, $nome".uppercase(), style = EstiloTitulo, fontSize = 15.sp, color = TCores.Branco,
                 )
                 Text(
-                    "Toque no microfone para falar comigo, ou escolha uma ação abaixo.",
+                    "Toque no microfone para falar comigo por voz, ou escolha uma ação abaixo.",
                     fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
                 )
             }
@@ -168,7 +169,7 @@ fun PainelScreen(
             PainelNeon(corBorda = TCores.Amarelo.copy(alpha = 0.5f)) {
                 TituloSecao("Em construção", TCores.Amarelo)
                 Text(
-                    "Modo Live por voz, rotinas, agenda, notícias, mapa de alertas e saúde do celular chegam nas próximas versões.",
+                    "Rotinas e memória, agenda, notícias, mapa de alertas e saúde do celular chegam nas próximas versões.",
                     fontSize = 13.sp, color = TCores.CinzaClaro, lineHeight = 19.sp,
                 )
             }
@@ -179,7 +180,7 @@ fun PainelScreen(
             selecionada = AbaTrynnity.INICIO,
             aoInicio = {},
             aoRotinas = { aoEmBreve("Rotinas") },
-            aoMicrofone = aoConversar,
+            aoMicrofone = aoModoLive,
             aoNoticias = { aoEmBreve("Notícias") },
             aoMais = aoConfiguracoes,
         )

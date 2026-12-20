@@ -34,6 +34,11 @@
         android:label="Conversa" />
 
     <fragment
+        android:id="@+id/nav_live"
+        android:name="com.druk.lmplayground.trynnity.ModoLiveFragment"
+        android:label="Modo Live" />
+
+    <fragment
         android:id="@+id/nav_config"
         android:name="com.druk.lmplayground.trynnity.ConfigFragment"
         android:label="Configurações" />

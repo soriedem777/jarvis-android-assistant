@@ -35,6 +35,7 @@ class PainelFragment : Fragment() {
                 PainelScreen(
                     nome = TrynnityPrefs.nome(requireContext()),
                     aoConversar = { findNavController().navigate(R.id.nav_conversa) },
+                    aoModoLive = { findNavController().navigate(R.id.nav_live) },
                     aoModelos = { findNavController().navigate(R.id.nav_models) },
                     aoConfiguracoes = { findNavController().navigate(R.id.nav_config) },
                     aoEmBreve = { nome ->
@@ -206,5 +207,34 @@ class ConversaFragment : Fragment() {
             Toast.makeText(requireContext(), "Sua pergunta foi copiada. Cole na conversa offline.", Toast.LENGTH_LONG).show()
         }
         findNavController().navigate(R.id.nav_home)
+    }
+}
+
+/** Modo Live: conversa por voz. */
+class ModoLiveFragment : Fragment() {
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                ModoLiveScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoTeclado = { findNavController().navigate(R.id.nav_conversa) },
+                    aoAbrirOffline = {
+                        val ultima = HistoricoConversa.itens.lastOrNull { it.papel == "user" }?.texto
+                        if (!ultima.isNullOrBlank()) {
+                            requireContext().getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(ClipData.newPlainText("Trynnity", ultima))
+                            Toast.makeText(requireContext(), "Sua pergunta foi copiada. Cole na conversa offline.", Toast.LENGTH_LONG).show()
+                        }
+                        findNavController().navigate(R.id.nav_home)
+                    },
+                )
+            }
+        }
     }
 }

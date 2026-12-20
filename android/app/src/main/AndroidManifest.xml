@@ -29,6 +29,16 @@
          one still get the app. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Android 11+: necessário para enxergar o reconhecimento de voz e a voz (TTS) do sistema -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
