@@ -41,3 +41,17 @@ SOFTWARE.
 Usado como submódulo em `core/llama.cpp` para rodar modelos no celular.
 Licença MIT, Copyright (c) The ggml authors. O texto completo da licença
 fica no próprio submódulo, em `core/llama.cpp/LICENSE`.
+
+---
+
+## Contorno do mapa mundi
+
+`android/app/src/main/assets/trynnity_mundo.txt` foi gerado a partir de
+[world.geo.json](https://github.com/johan/world.geo.json), em domínio público (The Unlicense).
+
+## Dados ao vivo (baixados pelo app, sem chave)
+
+- Terremotos: USGS Earthquake Hazards Program (domínio público, EUA).
+- Tempestades: NASA EONET.
+- Tempo local: Open-Meteo (CC BY 4.0) — https://open-meteo.com
+- Notícias: Google Notícias (RSS) e os sites adicionados pelo usuário; os textos pertencem às respectivas fontes.
