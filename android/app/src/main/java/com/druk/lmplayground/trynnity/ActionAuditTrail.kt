@@ -50,9 +50,14 @@ class FileActionAuditTrail(private val file: File, private val maxEntries: Int =
 
     private fun decode(line: String): ActionAuditEntry? = runCatching {
         val p = line.split("|"); require(p.size == 6)
-        ActionAuditEntry(unb64(p[0]), p[1].toLong(), AuditStatus.valueOf(p[2])
-            .let { status -> unb64(p[4]).let { key -> Triple(status, key, AuditRisk.valueOf(p[3])) } }.first,
-            AuditRisk.valueOf(p[3]), unb64(p[5]), p[1].toLong())
+        ActionAuditEntry(
+            id = unb64(p[0]),
+            actionKey = unb64(p[4]),
+            status = AuditStatus.valueOf(p[2]),
+            risk = AuditRisk.valueOf(p[3]),
+            summary = unb64(p[5]),
+            occurredAt = p[1].toLong(),
+        )
     }.getOrNull()
 
     private fun b64(s: String) = Base64.getUrlEncoder().withoutPadding()
