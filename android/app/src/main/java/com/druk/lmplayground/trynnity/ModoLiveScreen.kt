@@ -142,25 +142,14 @@ fun ModoLiveScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
-                Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().height(460.dp).clip(RoundedCornerShape(20.dp))
                     .border(1.dp, cor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
             ) {
-                // Guardiã bem escura ao fundo; na frente, o núcleo de energia animado.
-                Image(
-                    painter = painterResource(R.drawable.trynnity_guardia),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0f, -0.7f),
-                    alpha = 0.22f,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(Modifier.fillMaxSize().background(
-                    Brush.radialGradient(listOf(Color.Transparent, Color(0xEE020609)))
-                ))
-                NucleoVivo(
+                // Holograma da guardiã: pontos, ligações, neurônios e núcleo de energia.
+                HologramaTrynnity(
                     estado = estado,
                     nivel = voz.nivel.floatValue,
-                    modifier = Modifier.fillMaxSize().semantics { contentDescription = "Núcleo da Trynnity: $rotulo" },
+                    modifier = Modifier.fillMaxSize().semantics { contentDescription = "Holograma da Trynnity: $rotulo" },
                 )
             }
 

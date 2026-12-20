@@ -102,7 +102,7 @@ fun NucleoVivo(estado: EstadoLive, nivel: Float, modifier: Modifier = Modifier) 
     }
 }
 
-private fun DrawScope.neuronios(c: Offset, escala: Float, t: Float, atividade: Float, cor: Color) {
+internal fun DrawScope.neuronios(c: Offset, escala: Float, t: Float, atividade: Float, cor: Color) {
     fun pos(n: Neuronio) = Offset(c.x + n.x * escala, c.y + n.y * escala * 0.9f)
     LIGACOES.forEach { (i, j) ->
         val a = NEURONIOS[i]; val b = NEURONIOS[j]
@@ -122,7 +122,7 @@ private fun DrawScope.neuronios(c: Offset, escala: Float, t: Float, atividade: F
     }
 }
 
-private fun DrawScope.aneis(c: Offset, r: Float, t: Float, atividade: Float, cor: Color) {
+internal fun DrawScope.aneis(c: Offset, r: Float, t: Float, atividade: Float, cor: Color) {
     val ciano = Color(0xFF00CFFF)
     // Anel tracejado interno
     rotate(t * 25f, c) {
@@ -165,7 +165,7 @@ private fun DrawScope.aneis(c: Offset, r: Float, t: Float, atividade: Float, cor
     drawCircle(Color(0xFFFFE08A), radius = 4.5f, center = orb)
 }
 
-private fun DrawScope.raios(c: Offset, r: Float, t: Float, atividade: Float, cor: Color) {
+internal fun DrawScope.raios(c: Offset, r: Float, t: Float, atividade: Float, cor: Color) {
     // Muda o desenho ~8 vezes por segundo: parece um relâmpago piscando
     val rnd = Random((t * 8f).toInt())
     val quantos = 2 + (atividade * 3).toInt()
@@ -186,7 +186,7 @@ private fun DrawScope.raios(c: Offset, r: Float, t: Float, atividade: Float, cor
     }
 }
 
-private fun DrawScope.esfera(c: Offset, r: Float, t: Float, voz: Float, atividade: Float, cor: Color) {
+internal fun DrawScope.esfera(c: Offset, r: Float, t: Float, voz: Float, atividade: Float, cor: Color) {
     val pulso = 0.5f + 0.5f * sin(t * 2.4f)
     val raio = r * 0.3f * (1f + 0.06f * pulso + 0.18f * voz)
     // Clarão (flash) quando a voz sobe
@@ -211,7 +211,7 @@ private fun DrawScope.esfera(c: Offset, r: Float, t: Float, voz: Float, atividad
     drawCircle(Color.White.copy(alpha = 0.5f + 0.4f * flash), radius = raio, center = c, style = Stroke(1.5f))
 }
 
-private fun DrawScope.onda(t: Float, voz: Float, atividade: Float, cor: Color) {
+internal fun DrawScope.onda(t: Float, voz: Float, atividade: Float, cor: Color) {
     val base = size.height * 0.92f
     val largura = size.width
     val amp = size.height * 0.05f * (0.15f + atividade * 0.4f + voz * 0.9f)

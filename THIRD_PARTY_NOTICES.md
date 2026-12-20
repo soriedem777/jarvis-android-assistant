@@ -55,3 +55,8 @@ fica no próprio submódulo, em `core/llama.cpp/LICENSE`.
 - Tempestades: NASA EONET.
 - Tempo local: Open-Meteo (CC BY 4.0) — https://open-meteo.com
 - Notícias: Google Notícias (RSS) e os sites adicionados pelo usuário; os textos pertencem às respectivas fontes.
+
+## Holograma da Trynnity
+
+`android/app/src/main/assets/trynnity_holo.txt` (pontos e ligações do holograma do Modo Live)
+foi gerado a partir da imagem da personagem Trynnity, fornecida pelo autor do projeto.
