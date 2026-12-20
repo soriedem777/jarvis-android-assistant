@@ -1,20 +1,19 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Trynnity
 
-# Run and deploy your AI Studio app
+Assistente de voz para Android, com IA na nuvem (usando a chave de API de cada pessoa) e modelo local offline quando não há internet.
 
-This contains everything you need to run your app locally.
+## Como baixar o APK de teste
 
-View your app in AI Studio: https://ai.studio/apps/80c8724c-7ead-4c01-9be9-3c3d1d64dd92
+1. Abra a aba **Actions** deste repositório.
+2. Toque na execução mais recente de **Gerar APK do Trynnity** que estiver verde.
+3. Em **Artifacts**, baixe **Trynnity-apk**, descompacte e instale o `.apk`.
 
-## Run Locally
+## Segurança
 
-**Prerequisites:**  Node.js
+- Nenhuma chave de API vai dentro do app. Cada pessoa cola a sua nas Configurações e ela fica criptografada no Keystore do Android.
+- O `.env` nunca vai para o GitHub (veja `.env.example`).
+- Backup automático desligado: conversas e memória ficam só no celular.
 
+## Créditos
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Baseado no [LM Playground](https://github.com/andriydruk/LMPlayground) de Andriy Druk (licença MIT, veja `LICENSE`), via o projeto Hórus. Usa o [llama.cpp](https://github.com/ggml-org/llama.cpp).

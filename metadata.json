@@ -1,6 +1,0 @@
-{
-  "name": "JARVIS Android AI Assistant",
-  "description": "Assistente pessoal inteligente para Android inspirado no JARVIS do Homem de Ferro, com IA local Gemma on-device, motor de voz cinematográfico (Mark-V / Friday) e autorização transparente de ações.",
-  "requestFramePermissions": ["microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

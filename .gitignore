@@ -1,26 +1,59 @@
-node_modules
-dist
-.env
-.DS_Store
-*.apk
-jarvis-android-native/.gradle
-jarvis-android-native/build
-
-# Credenciais e segredos
-.env.*
-!.env.example
-*.jks
-*.keystore
-secrets.properties
-local.properties
-google-services.json
-
-# Android Studio e Gradle
-.idea/
-*.iml
+# Gradle files
 .gradle/
 build/
-firebase-applet-config.json
 
-# Arquivos compactados
-*.zip
+# Local configuration file (sdk path, etc)
+local.properties
+
+# Log/OS Files
+*.log
+
+# Android Studio generated files and folders
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+output.json
+
+# IntelliJ
+*.iml
+.idea/
+
+# VS Code / Cursor
+.vscode/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Keystore files
+*.jks
+
+# Google Services (e.g. APIs or Firebase)
+google-services.json
+
+# Android Profiling
+*.hprof
+android/app/src/main/cpp/clblast
+android/app/release
+android-commandlinetools.zip
+
+AGENTS.md
+
+# Fastlane
+fastlane/report.xml
+fastlane/README.md
+
+# Paparazzi raw snapshots (organized copies live in fastlane/metadata/)
+app/src/test/snapshots/
+ios/build-apple/
+xcuserdata/
+*.xcarchive
+DerivedData/
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+!.env.example
+*.keystore
+!android/debug.keystore
+play-sa.json

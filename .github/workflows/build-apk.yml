@@ -1,65 +1,61 @@
-name: JARVIS Android CI/CD
+name: Gerar APK do Trynnity
 
 on:
   push:
-    branches: [ "main", "develop" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [ main ]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
-    name: Build JARVIS Android
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
     steps:
-      - name: Checkout Código
-        uses: actions/checkout@v4
+    - name: Baixar o código (com o llama.cpp)
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
 
-      - name: Configurar JDK 17
-        uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: gradle
-          cache-dependency-path: jarvis-android-native/**/*.gradle*
+    - name: Java 21
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'zulu'
+        java-version: '21'
+        cache: 'gradle'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: 'true'
+    - name: Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: 'platform-tools'
 
-      - name: Preparar Gradle
-        working-directory: jarvis-android-native
-        run: chmod +x gradlew
+    # O llama.cpp usa Vulkan (GPU do celular). Mesmos passos do Hórus.
+    - name: Ferramentas do Vulkan
+      run: |
+        set -eu
+        SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+        printf 'y\n' | "$SDKMANAGER" --install "ndk;27.2.12479018" >/dev/null
+        GLSLC="$ANDROID_HOME/ndk/27.2.12479018/shader-tools/linux-x86_64/glslc"
+        test -x "$GLSLC"
+        echo "VULKAN_GLSLC=$GLSLC" >> "$GITHUB_ENV"
+        sudo apt-get update
+        sudo apt-get install -y libvulkan-dev spirv-headers
+        VKINC="$RUNNER_TEMP/vk-headers/include"
+        mkdir -p "$VKINC"
+        for d in vulkan vk_video spirv; do
+          [ -d "/usr/include/$d" ] && cp -r "/usr/include/$d" "$VKINC/"
+        done
+        SPIRV_CFG="$(find /usr -name SPIRV-HeadersConfig.cmake 2>/dev/null | head -1)"
+        echo "VULKAN_HEADERS_DIR=$VKINC" >> "$GITHUB_ENV"
+        echo "SPIRV_HEADERS_INCLUDE_DIR=$VKINC" >> "$GITHUB_ENV"
+        echo "SPIRV_HEADERS_DIR=$(dirname "$SPIRV_CFG")" >> "$GITHUB_ENV"
 
-      - name: Verificar ambiente
-        working-directory: jarvis-android-native
-        run: |
-          java -version
-          ./gradlew --version
+    - name: Gerar APK de teste
+      run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Executar testes
-        working-directory: jarvis-android-native
-        run: ./gradlew :app:testDebugUnitTest
-
-      - name: Compilar APK Debug
-        working-directory: jarvis-android-native
-        run: ./gradlew :app:assembleDebug --stacktrace
-
-      - name: Verificar APK
-        working-directory: jarvis-android-native
-        run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publicar APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: JARVIS-Debug-APK
-          path: jarvis-android-native/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+    - name: Disponibilizar o APK para download
+      uses: actions/upload-artifact@v4
+      with:
+        name: Trynnity-apk
+        path: android/app/build/outputs/apk/debug/*.apk
+        if-no-files-found: error
