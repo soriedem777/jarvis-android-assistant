@@ -3,7 +3,41 @@
 <navigation xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mobile_navigation"
-    app:startDestination="@+id/nav_home">
+    app:startDestination="@+id/nav_painel">
+
+    <!-- Trynnity: painel principal, primeiro acesso (LGPD) e documentos legais -->
+    <fragment
+        android:id="@+id/nav_painel"
+        android:name="com.druk.lmplayground.trynnity.PainelFragment"
+        android:label="Trynnity">
+        <action
+            android:id="@+id/action_painel_to_primeiro_acesso"
+            app:destination="@id/nav_primeiro_acesso"
+            app:popUpTo="@id/nav_painel"
+            app:popUpToInclusive="true" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_primeiro_acesso"
+        android:name="com.druk.lmplayground.trynnity.PrimeiroAcessoFragment"
+        android:label="Primeiro acesso">
+        <action
+            android:id="@+id/action_primeiro_acesso_to_painel"
+            app:destination="@id/nav_painel"
+            app:popUpTo="@id/nav_primeiro_acesso"
+            app:popUpToInclusive="true" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_documento"
+        android:name="com.druk.lmplayground.trynnity.DocumentoFragment"
+        android:label="Documento">
+        <argument
+            android:name="documento"
+            android:defaultValue="TERMOS"
+            app:argType="string" />
+    </fragment>
+
 
     <fragment
         android:id="@+id/nav_home"

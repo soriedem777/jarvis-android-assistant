@@ -1,16 +1,10 @@
 package com.druk.lmplayground.theme
 
-import android.annotation.SuppressLint
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
 private val PlaygroundDarkColorScheme = darkColorScheme(
     primary = Blue80,
@@ -70,28 +64,56 @@ private val PlaygroundLightColorScheme = lightColorScheme(
     outline = BlueGrey50
 )
 
-@SuppressLint("NewApi")
+// Trynnity: tema escuro neon fixo (sem cores dinâmicas do sistema).
+private val TrynnityColorScheme = darkColorScheme(
+    primary = Color(0xFF00CFFF),
+    onPrimary = Color(0xFF00121A),
+    primaryContainer = Color(0xFF06223A),
+    onPrimaryContainer = Color(0xFFBFEFFF),
+    inversePrimary = Color(0xFF087BFF),
+    secondary = Color(0xFF00A8FF),
+    onSecondary = Color(0xFF00121A),
+    secondaryContainer = Color(0xFF0B2A45),
+    onSecondaryContainer = Color(0xFFCDE9FF),
+    tertiary = Color(0xFF00E5A0),
+    onTertiary = Color(0xFF002116),
+    tertiaryContainer = Color(0xFF003D2B),
+    onTertiaryContainer = Color(0xFFB4F5DD),
+    error = Color(0xFFFF6B85),
+    onError = Color(0xFF3B0010),
+    errorContainer = Color(0xFF5C0A1E),
+    onErrorContainer = Color(0xFFFFD9DF),
+    background = Color(0xFF020609),
+    onBackground = Color(0xFFF4F8FF),
+    surface = Color(0xFF020609),
+    onSurface = Color(0xFFF4F8FF),
+    surfaceVariant = Color(0xFF06121B),
+    onSurfaceVariant = Color(0xFFAEBBCB),
+    surfaceContainerLowest = Color(0xFF010305),
+    surfaceContainerLow = Color(0xFF040C13),
+    surfaceContainer = Color(0xFF06121B),
+    surfaceContainerHigh = Color(0xFF0A1A26),
+    surfaceContainerHighest = Color(0xFF0E2231),
+    inverseSurface = Color(0xFFF4F8FF),
+    inverseOnSurface = Color(0xFF06121B),
+    outline = Color(0xFF3A5A73),
+    outlineVariant = Color(0xFF1C3445),
+)
+
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PlaygroundTheme(
-    isDarkTheme: Boolean = isSystemInDarkTheme(),
-    isDynamicColor: Boolean = true,
+    isDarkTheme: Boolean = true,
+    isDynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val dynamicColor = isDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val myColorScheme = when {
-        dynamicColor && isDarkTheme -> {
-            dynamicDarkColorScheme(LocalContext.current)
-        }
-        dynamicColor && !isDarkTheme -> {
-            dynamicLightColorScheme(LocalContext.current)
-        }
-        isDarkTheme -> PlaygroundDarkColorScheme
-        else -> PlaygroundLightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = myColorScheme,
+        colorScheme = TrynnityColorScheme,
         typography = PlaygroundTypography,
         content = content
     )
 }
+
+// Esquemas antigos do LM Playground mantidos só como referência.
+@Suppress("unused")
+private val legacySchemes = listOf(PlaygroundDarkColorScheme, PlaygroundLightColorScheme)
