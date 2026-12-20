@@ -102,6 +102,9 @@ android {
             (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        // Nome do app (sobrescrito por cada sabor). Placeholder no manifesto.
+        manifestPlaceholders["appName"] = "Trynnity"
+        buildConfigField("boolean", "DEV", "false")
 
         externalNativeBuild {
             cmake {
@@ -199,6 +202,27 @@ android {
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
+        }
+    }
+
+    // Duas versões do app:
+    //  - dev:     a sua, livre (qualquer modelo, inclusive local). Instala como
+    //             "Trynnity Dev" e convive com a pública no mesmo celular.
+    //  - publico: a da Play Store. BuildConfig.DEV = false; o código usa isso
+    //             para esconder o que não pode ir para a loja.
+    flavorDimensions += "distribuicao"
+    productFlavors {
+        create("dev") {
+            dimension = "distribuicao"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appName"] = "Trynnity Dev"
+            buildConfigField("boolean", "DEV", "true")
+        }
+        create("publico") {
+            dimension = "distribuicao"
+            manifestPlaceholders["appName"] = "Trynnity"
+            buildConfigField("boolean", "DEV", "false")
         }
     }
 

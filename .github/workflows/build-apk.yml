@@ -71,22 +71,25 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: Trynnity-apk
-        path: android/app/build/outputs/apk/debug/*.apk
+        path: android/app/build/outputs/apk/*/debug/*.apk
         if-no-files-found: error
         retention-days: 14
 
     # Download direto pelo celular, sem .zip:
     # https://github.com/<dono>/<repo>/releases/tag/trynnity-ultimo
+    # Dois APKs: dev (livre, para o desenvolvedor) e público (o da Play).
     - name: Publicar APK para baixar no celular
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -eu
-        APK="$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk 2>/dev/null | head -1 || true)"
-        [ -n "$APK" ] || APK="$(ls app/build/outputs/apk/debug/*.apk | head -1)"
-        cp "$APK" trynnity-arm64.apk
+        pegar() { ls app/build/outputs/apk/$1/debug/*arm64-v8a*.apk 2>/dev/null | head -1 || true; }
+        DEV="$(pegar dev)"; [ -n "$DEV" ] || DEV="$(ls app/build/outputs/apk/dev/debug/*.apk | head -1)"
+        PUB="$(pegar publico)"; [ -n "$PUB" ] || PUB="$(ls app/build/outputs/apk/publico/debug/*.apk | head -1)"
+        cp "$DEV" trynnity-dev-arm64.apk
+        cp "$PUB" trynnity-publico-arm64.apk
         gh release delete trynnity-ultimo --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-        gh release create trynnity-ultimo trynnity-arm64.apk -R "$GITHUB_REPOSITORY" \
+        gh release create trynnity-ultimo trynnity-dev-arm64.apk trynnity-publico-arm64.apk -R "$GITHUB_REPOSITORY" \
           --target "$GITHUB_SHA" --prerelease \
           --title "Trynnity — última versão de teste" \
-          --notes "APK de teste ($(echo "$GITHUB_SHA" | cut -c1-7)). Toque em trynnity-arm64.apk para baixar e depois instale."
+          --notes "APK de teste ($(echo "$GITHUB_SHA" | cut -c1-7)). Dois apps que convivem no mesmo celular: **trynnity-dev-arm64.apk** (sua versão livre, 'Trynnity Dev') e **trynnity-publico-arm64.apk** (a versão da Play). Toque no que quiser para baixar e instalar."

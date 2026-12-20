@@ -178,8 +178,9 @@ fun PainelScreen(
                             .background(Brush.verticalGradient(listOf(Color.Transparent, TCores.Fundo.copy(alpha = 0.92f))))
                     )
                     Text(
-                        "Versão de teste 0.3",
-                        fontSize = 11.sp, color = TCores.Ciano,
+                        if (com.druk.lmplayground.BuildConfig.DEV) "DEV · teste 0.3" else "Versão de teste 0.3",
+                        fontSize = 11.sp,
+                        color = if (com.druk.lmplayground.BuildConfig.DEV) TCores.Amarelo else TCores.Ciano,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(10.dp)
