@@ -38,6 +38,8 @@ class PainelFragment : Fragment() {
                     aoConfiguracoes = { findNavController().navigate(R.id.nav_config) },
                     aoMapa = { findNavController().navigate(R.id.nav_mapa) },
                     aoNoticias = { findNavController().navigate(R.id.nav_noticias) },
+                    aoRotinas = { findNavController().navigate(R.id.nav_rotinas) },
+                    aoAgenda = { findNavController().navigate(R.id.nav_agenda) },
                     aoEmBreve = { nome ->
                         Toast.makeText(requireContext(), "$nome chega numa próxima versão.", Toast.LENGTH_SHORT).show()
                     },
@@ -51,6 +53,21 @@ class PainelFragment : Fragment() {
         if (!TrynnityPrefs.aceitouTermos(requireContext())) {
             findNavController().navigate(R.id.action_painel_to_primeiro_acesso)
         }
+    }
+
+    /** Rotina pedida pela notificação, ou a da primeira abertura do dia. */
+    override fun onResume() {
+        super.onResume()
+        val ctx = requireContext()
+        if (!TrynnityPrefs.aceitouTermos(ctx)) return
+        val pedida = Rotinas.pendente
+        val id = if (pedida > 0) {
+            Rotinas.pendente = 0
+            pedida
+        } else {
+            Rotinas.paraPrimeiraAbertura(ctx)?.also { Rotinas.marcarExecutada(ctx, it) }?.id ?: 0L
+        }
+        if (id > 0) findNavController().navigate(R.id.nav_live, Bundle().apply { putLong(ModoLiveFragment.ARG_ROTINA, id) })
     }
 }
 
@@ -206,6 +223,16 @@ class ConversaFragment : Fragment() {
 
 /** Modo Live: conversa por voz. */
 class ModoLiveFragment : Fragment() {
+    companion object { const val ARG_ROTINA = "rotina" }
+
+    private var rotina = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Lê uma vez só: ao girar a tela a rotina não é repetida.
+        rotina = arguments?.getLong(ARG_ROTINA, 0L) ?: 0L
+        arguments?.remove(ARG_ROTINA)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -219,6 +246,7 @@ class ModoLiveFragment : Fragment() {
                     aoVoltar = { findNavController().popBackStack() },
                     aoTeclado = { findNavController().navigate(R.id.nav_conversa) },
                     aoAbrirOffline = { findNavController().navigate(R.id.nav_config) },
+                    rotinaId = rotina.also { rotina = 0L },
                 )
             }
         }
@@ -253,9 +281,50 @@ class NoticiasFragment : Fragment() {
                     aoVoltar = { findNavController().popBackStack() },
                     aoModoLive = { findNavController().navigate(R.id.nav_live) },
                     aoMais = { findNavController().navigate(R.id.nav_config) },
-                    aoEmBreve = { nome ->
-                        Toast.makeText(requireContext(), "$nome chega numa próxima versão.", Toast.LENGTH_SHORT).show()
+                    aoEmBreve = { findNavController().navigate(R.id.nav_rotinas) },
+                )
+            }
+        }
+    }
+}
+
+/** Agenda do celular. */
+class AgendaFragment : Fragment() {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                AgendaScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoModoLive = { findNavController().navigate(R.id.nav_live) },
+                )
+            }
+        }
+    }
+}
+
+/** Rotinas ("sempre que eu acordar…"). */
+class RotinasFragment : Fragment() {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                RotinasScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoExecutar = { id ->
+                        findNavController().navigate(R.id.nav_live, Bundle().apply { putLong(ModoLiveFragment.ARG_ROTINA, id) })
                     },
+                    aoModoLive = { findNavController().navigate(R.id.nav_live) },
+                    aoNoticias = { findNavController().navigate(R.id.nav_noticias) },
+                    aoMais = { findNavController().navigate(R.id.nav_config) },
                 )
             }
         }

@@ -79,11 +79,11 @@ object MemoriaTrynnity {
             sb.append("o usuário pediu para você lembrar disto (use quando fizer sentido, sem repetir à toa):")
             itens.forEach { sb.append("\n- ").append(it.texto) }
         }
-        sb.append("\nQuando o usuário pedir para você lembrar, guardar ou fazer algo sempre (ex.: 'lembre que…', 'sempre que…', 'meu time é…'), ")
+        sb.append("\nQuando o usuário pedir para você lembrar ou guardar um fato (ex.: 'lembre que…', 'meu time é…'), ")
             .append("confirme em uma frase e escreva no final, numa linha só, [[LEMBRAR: o fato em uma frase curta]]. ")
             .append("Quando ele pedir para esquecer, escreva [[ESQUECER: palavras do fato]]. ")
             .append("Nunca guarde senhas, chaves, números de cartão, conta ou documentos. ")
-            .append("Rotinas automáticas (ex.: 'sempre que eu acordar') ficam guardadas, mas ainda não rodam sozinhas: diga isso com honestidade.")
+            .append("Pedidos de rotina ('sempre que eu acordar…', 'todo dia às 7h…') e de agenda não vão para a memória: siga as instruções de ROTINAS e AGENDA.")
         return sb.toString()
     }
 

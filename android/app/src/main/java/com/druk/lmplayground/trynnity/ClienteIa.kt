@@ -279,7 +279,8 @@ object ClienteIa {
             base.append(". Se perguntarem a hora de uma cidade no mesmo fuso do celular, responda com essa hora.")
         }
         base.append(MemoriaTrynnity.paraPrompt(context))
-        base.append("\n\nLimites atuais: você ainda não abre apps, não lê a agenda e não pesquisa na internet em geral. ")
+        base.append("\n\nLimites atuais: você ainda não abre apps (exceto o Spotify nas rotinas) e não pesquisa na internet em geral. ")
+            .append("A agenda e as rotinas só podem ser usadas quando as instruções delas vierem abaixo. ")
             .append("Notícias, terremotos, tempestades e o tempo local só quando vierem dados reais nestas instruções; sem eles, diga que não conseguiu buscar. ")
             .append("Para o que ainda não existe, diga que a função chega numa próxima versão. Não invente notícias, preços ou resultados.")
         return base.toString()
@@ -292,7 +293,11 @@ object ClienteIa {
     suspend fun responder(context: Context, historicoCompleto: List<MensagemIa>): RespostaIa {
         TrynnityConfig.garantirCarregado(context)
         val historico = historicoCompleto.takeLast(20).dropWhile { it.papel != "user" }
-        val sistema = promptDoSistema(context) + dadosAoVivo(context, historico.lastOrNull { it.papel == "user" }?.texto.orEmpty())
+        val recentes = historico.takeLast(4).joinToString(" ") { it.texto }
+        val sistema = promptDoSistema(context) +
+            dadosAoVivo(context, historico.lastOrNull { it.papel == "user" }?.texto.orEmpty()) +
+            (if (sobreAgenda.containsMatchIn(recentes)) Acoes.calendarioParaIa() + Agenda.paraIa(context) else "") +
+            (if (sobreRotina.containsMatchIn(recentes)) Rotinas.paraIa(context) else "")
         val avisos = mutableListOf<String>()
         val daNuvem = if (temInternet(context)) {
             nuvem(context, sistema, historico, avisos)
@@ -306,12 +311,18 @@ object ClienteIa {
             Atividades.registrar(context, TipoAtividade.FALHA, "Não consegui responder")
             return r
         }
-        val (limpo, aviso) = MemoriaTrynnity.processar(context, texto)
+        val (semMemoria, aviso) = MemoriaTrynnity.processar(context, texto)
+        val acoes = Acoes.processar(context, semMemoria)
+        val limpo = if (acoes.falhas.isEmpty()) acoes.texto
+            else acoes.texto + "\n\nAtenção: não consegui concluir (" + acoes.falhas.joinToString("; ") + ")."
         if (r.noCelular) Atividades.registrar(context, TipoAtividade.CELULAR, "Respondeu offline com ${r.modelo.orEmpty()}")
         else Atividades.registrar(context, TipoAtividade.NUVEM, "Respondeu via ${r.provedor?.rotulo.orEmpty()}")
         if (aviso != null) Atividades.registrar(context, TipoAtividade.MEMORIA, aviso.replaceFirstChar { it.uppercase() })
-        return r.copy(texto = limpo, avisos = r.avisos + listOfNotNull(aviso))
+        return r.copy(texto = limpo, avisos = r.avisos + listOfNotNull(aviso) + acoes.avisos)
     }
+
+    private val sobreAgenda = Regex("agend|agenda|compromiss|reuni[ãa]o|visita|consulta|marc[ae]r|marquei|evento|lembr[ae]-?me|me lembr|desmarc|remarc|cancel|amanh[ãa]|hoje [àa]s|semana que vem|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|\\d{1,2} ?h", RegexOption.IGNORE_CASE)
+    private val sobreRotina = Regex("rotina|sempre que|todo dia|todos os dias|toda manh[ãa]|quando eu acordar|ao acordar|playlist|spotify", RegexOption.IGNORE_CASE)
 
     private val sobreNoticias = Regex("not[íi]cia|manchete|aconteceu hoje|novidades do dia", RegexOption.IGNORE_CASE)
     private val sobreMundo = Regex("terremoto|sismo|tremor|tempestade|furac[ãa]o|ciclone|tuf[ãa]o|clima|tempo (agora|hoje|aqui|l[áa] fora)|vai chover|chuva|temperatura|quantos graus|calor|frio", RegexOption.IGNORE_CASE)

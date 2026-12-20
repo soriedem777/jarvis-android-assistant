@@ -64,5 +64,20 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         setContentView(R.layout.content_main)
+        guardarRotinaPedida(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        guardarRotinaPedida(intent)
+    }
+
+    /** Notificação de rotina tocada: o painel abre o Modo Live e fala a rotina. */
+    private fun guardarRotinaPedida(intent: Intent?) {
+        val id = intent?.getLongExtra(com.druk.lmplayground.trynnity.Rotinas.EXTRA, 0L) ?: 0L
+        if (id > 0) {
+            com.druk.lmplayground.trynnity.Rotinas.pendente = id
+            intent?.removeExtra(com.druk.lmplayground.trynnity.Rotinas.EXTRA)
+        }
     }
 }

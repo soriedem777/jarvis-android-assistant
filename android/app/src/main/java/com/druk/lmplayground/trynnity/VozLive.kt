@@ -40,6 +40,32 @@ class VozLive(private val context: Context) {
     private var ttsPronto = false
     private var semEntendimentoSeguidos = 0
     private var pedido: Job? = null
+    /** O que fazer quando terminar de falar (ex.: abrir o Spotify na rotina), em vez de voltar a ouvir. */
+    private var aposFalar: (() -> Unit)? = null
+
+    /** Fala a rotina (agenda, tempo, notícias) e, se tiver, abre a playlist no final. */
+    fun executarRotina(id: Long) {
+        val r = Rotinas.buscar(context, id) ?: return
+        aviso.value = "Rotina: ${r.nome}"
+        estado.value = EstadoLive.PENSANDO
+        pedido = escopo.launch {
+            var espera = 0
+            while (!ttsPronto && espera < 40) { kotlinx.coroutines.delay(100); espera++ }
+            val fala = Rotinas.montarFala(context, r)
+            Rotinas.marcarExecutada(context, r)
+            Atividades.registrar(context, TipoAtividade.ROTINA, "Executou a rotina ${r.nome}")
+            HistoricoConversa.carregar(context)
+            HistoricoConversa.itens += ItemConversa("assistant", fala, "rotina · ${r.nome}")
+            HistoricoConversa.salvar(context)
+            if (ItemRotina.SPOTIFY in r.itens) {
+                aposFalar = {
+                    estado.value = EstadoLive.PARADO
+                    Rotinas.abrirSpotify(context, r.spotify)?.let { aviso.value = it }
+                }
+            }
+            falar(fala)
+        }
+    }
 
     fun iniciar() {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -58,7 +84,12 @@ class VozLive(private val context: Context) {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
-                principal.post { if (estado.value == EstadoLive.FALANDO) ouvir() }
+                principal.post {
+                    val acao = aposFalar
+                    aposFalar = null
+                    if (acao != null) acao()
+                    else if (estado.value == EstadoLive.FALANDO) ouvir()
+                }
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
@@ -78,7 +109,7 @@ class VozLive(private val context: Context) {
         when (estado.value) {
             EstadoLive.PARADO, EstadoLive.PAUSADO -> { semEntendimentoSeguidos = 0; ouvir() }
             EstadoLive.OUVINDO -> { reconhecedor?.stopListening() }
-            EstadoLive.FALANDO -> { tts?.stop(); ouvir() }
+            EstadoLive.FALANDO -> { tts?.stop(); aposFalar = null; ouvir() }
             EstadoLive.PENSANDO -> {
                 pedido?.cancel()
                 aviso.value = "Pedido cancelado. Pode falar de novo."
@@ -88,6 +119,7 @@ class VozLive(private val context: Context) {
     }
 
     fun pausar() {
+        aposFalar = null
         pedido?.cancel()
         reconhecedor?.cancel()
         tts?.stop()
@@ -146,7 +178,11 @@ class VozLive(private val context: Context) {
 
     private fun falar(texto: String) {
         val t = tts
-        if (t == null || !ttsPronto) { estado.value = EstadoLive.PARADO; return }
+        if (t == null || !ttsPronto) {
+            estado.value = EstadoLive.PARADO
+            aposFalar?.invoke(); aposFalar = null
+            return
+        }
         estado.value = EstadoLive.FALANDO
         t.speak(textoParaFala(texto), TextToSpeech.QUEUE_FLUSH, null, "trynnity-" + System.currentTimeMillis())
     }

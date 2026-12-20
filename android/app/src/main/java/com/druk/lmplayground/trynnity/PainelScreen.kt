@@ -81,6 +81,8 @@ fun PainelScreen(
     aoConfiguracoes: () -> Unit,
     aoMapa: () -> Unit,
     aoNoticias: () -> Unit,
+    aoRotinas: () -> Unit,
+    aoAgenda: () -> Unit,
     aoEmBreve: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -106,8 +108,8 @@ fun PainelScreen(
         AcaoRapida("Notícias", "Google · seus sites · ouvir", Icons.Outlined.Newspaper, TCores.AzulNeon, false, aoNoticias),
         AcaoRapida("Mapa de alertas", "Terremotos · tempestades", Icons.Outlined.Public, TCores.Vermelho, false, aoMapa),
         AcaoRapida("Modelo local", "Baixar e escolher (offline)", Icons.Outlined.Memory, TCores.Verde, false, aoModelos),
-        AcaoRapida("Rotinas", "Sempre que… · Automático", Icons.Outlined.Sync, TCores.Roxo, true) { aoEmBreve("Rotinas") },
-        AcaoRapida("Agenda", "Compromissos · Lembretes", Icons.Outlined.CalendarMonth, TCores.Amarelo, true) { aoEmBreve("Agenda") },
+        AcaoRapida("Rotinas", "Sempre que… · Automático", Icons.Outlined.Sync, TCores.Roxo, false, aoRotinas),
+        AcaoRapida("Agenda", "Ver · agendar · alterar", Icons.Outlined.CalendarMonth, TCores.Amarelo, false, aoAgenda),
     )
 
     Column(
@@ -176,7 +178,7 @@ fun PainelScreen(
                             .background(Brush.verticalGradient(listOf(Color.Transparent, TCores.Fundo.copy(alpha = 0.92f))))
                     )
                     Text(
-                        "Versão de teste 0.2",
+                        "Versão de teste 0.3",
                         fontSize = 11.sp, color = TCores.Ciano,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -271,7 +273,7 @@ fun PainelScreen(
         BarraTrynnity(
             selecionada = AbaTrynnity.INICIO,
             aoInicio = {},
-            aoRotinas = { aoEmBreve("Rotinas") },
+            aoRotinas = aoRotinas,
             aoMicrofone = aoModoLive,
             aoNoticias = aoNoticias,
             aoMais = aoConfiguracoes,
@@ -303,6 +305,8 @@ private fun iconeAtividade(t: TipoAtividade): Pair<ImageVector, Color> = when (t
     TipoAtividade.FALHA -> Icons.Outlined.ErrorOutline to TCores.Amarelo
     TipoAtividade.NOTICIAS -> Icons.Outlined.Newspaper to TCores.AzulNeon
     TipoAtividade.MAPA -> Icons.Outlined.Public to TCores.Vermelho
+    TipoAtividade.AGENDA -> Icons.Outlined.CalendarMonth to TCores.Amarelo
+    TipoAtividade.ROTINA -> Icons.Outlined.Sync to TCores.Roxo
 }
 
 @Composable

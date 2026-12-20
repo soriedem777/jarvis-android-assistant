@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class TipoAtividade { NUVEM, CELULAR, MEMORIA, FALHA, NOTICIAS, MAPA }
+enum class TipoAtividade { NUVEM, CELULAR, MEMORIA, FALHA, NOTICIAS, MAPA, AGENDA, ROTINA }
 
 data class Atividade(val tipo: TipoAtividade, val texto: String, val quando: Long)
 

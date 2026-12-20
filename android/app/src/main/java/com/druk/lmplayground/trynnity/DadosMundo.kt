@@ -28,7 +28,10 @@ import kotlin.math.sqrt
 
 data class Terremoto(val lat: Double, val lon: Double, val magnitude: Double, val lugar: String, val quando: Long, val link: String)
 data class Tempestade(val lat: Double, val lon: Double, val titulo: String, val quando: String)
-data class ClimaLocal(val temperatura: Double, val descricao: String, val vento: Double, val chuva: Double)
+data class ClimaLocal(
+    val temperatura: Double, val descricao: String, val vento: Double, val chuva: Double,
+    val maxima: Double? = null, val minima: Double? = null, val chanceChuva: Int? = null,
+)
 data class Lugar(val lat: Double, val lon: Double, val nome: String, val real: Boolean)
 
 /** Situação do mundo: terremotos (USGS), tempestades (NASA EONET) e clima local (Open-Meteo). Fontes públicas, sem chave. */
@@ -124,11 +127,16 @@ object DadosMundo {
 
     suspend fun clima(lat: Double, lon: Double): ClimaLocal {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-            "&current=temperature_2m,weather_code,wind_speed_10m,precipitation&timezone=auto"
-        val c = JSONObject(baixar(url)).getJSONObject("current")
+            "&current=temperature_2m,weather_code,wind_speed_10m,precipitation" +
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto"
+        val j = JSONObject(baixar(url))
+        val c = j.getJSONObject("current")
+        val d = j.optJSONObject("daily")
+        fun primeiro(nome: String): Double? = d?.optJSONArray(nome)?.optDouble(0)?.takeIf { !it.isNaN() }
         return ClimaLocal(
             c.optDouble("temperature_2m"), descreverTempo(c.optInt("weather_code")),
             c.optDouble("wind_speed_10m"), c.optDouble("precipitation", 0.0),
+            primeiro("temperature_2m_max"), primeiro("temperature_2m_min"), primeiro("precipitation_probability_max")?.toInt(),
         )
     }
 
@@ -189,7 +197,12 @@ object DadosMundo {
     /** Resumo curto para a IA quando o usuário pergunta sobre terremotos, tempestades ou o tempo. */
     fun resumoParaIa(s: SituacaoMundo): String {
         val sb = StringBuilder("\n\nDADOS REAIS AGORA (fontes USGS, NASA EONET e Open-Meteo):")
-        s.clima?.let { sb.append("\nTempo em ${s.lugar.nome}: ${"%.0f".format(it.temperatura)} °C, ${it.descricao}, vento ${"%.0f".format(it.vento)} km/h.") }
+        s.clima?.let {
+            sb.append("\nTempo em ${s.lugar.nome}: ${"%.0f".format(it.temperatura)} °C, ${it.descricao}, vento ${"%.0f".format(it.vento)} km/h")
+            if (it.maxima != null && it.minima != null) sb.append("; hoje máxima ${"%.0f".format(it.maxima)} °C e mínima ${"%.0f".format(it.minima)} °C")
+            if (it.chanceChuva != null) sb.append("; chance de chuva ${it.chanceChuva}%")
+            sb.append(".")
+        }
         val perto = s.terremotos.filter { distanciaKm(s.lugar.lat, s.lugar.lon, it.lat, it.lon) < 2000 }
         sb.append("\nTerremotos nas últimas 24 h (magnitude 2,5+): ${s.terremotos.size} no mundo; ${perto.size} a menos de 2000 km do usuário.")
         s.terremotos.take(5).forEach { sb.append("\n- M${"%.1f".format(it.magnitude)} ${it.lugar}") }

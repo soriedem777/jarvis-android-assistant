@@ -49,6 +49,16 @@
         android:label="Notícias" />
 
     <fragment
+        android:id="@+id/nav_agenda"
+        android:name="com.druk.lmplayground.trynnity.AgendaFragment"
+        android:label="Agenda" />
+
+    <fragment
+        android:id="@+id/nav_rotinas"
+        android:name="com.druk.lmplayground.trynnity.RotinasFragment"
+        android:label="Rotinas" />
+
+    <fragment
         android:id="@+id/nav_config"
         android:name="com.druk.lmplayground.trynnity.ConfigFragment"
         android:label="Configurações" />

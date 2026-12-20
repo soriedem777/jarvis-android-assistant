@@ -71,6 +71,7 @@ fun ModoLiveScreen(
     aoVoltar: () -> Unit,
     aoTeclado: () -> Unit,
     aoAbrirOffline: () -> Unit,
+    rotinaId: Long = 0,
 ) {
     val context = LocalContext.current
     TrynnityConfig.garantirCarregado(context)
@@ -78,6 +79,7 @@ fun ModoLiveScreen(
     val voz = remember { VozLive(context.applicationContext) }
     DisposableEffect(Unit) {
         voz.iniciar()
+        if (rotinaId > 0) voz.executarRotina(rotinaId)
         onDispose { voz.encerrar() }
     }
     val estado by voz.estado
