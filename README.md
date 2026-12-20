@@ -4,7 +4,9 @@ Assistente de voz para Android, com IA na nuvem (usando a chave de API de cada p
 
 ## Como baixar o APK de teste
 
-1. Abra a aba **Actions** deste repositório.
+1. Pelo celular, abra https://github.com/soriedem777/jarvis-android-assistant/releases/tag/trynnity-ultimo e toque em `trynnity-arm64.apk`.
+
+Ou, pela aba **Actions**:
 2. Toque na execução mais recente de **Gerar APK do Trynnity** que estiver verde.
 3. Em **Artifacts**, baixe **Trynnity-apk**, descompacte e instale o `.apk`.
 

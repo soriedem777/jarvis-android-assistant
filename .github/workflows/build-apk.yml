@@ -1,36 +1,47 @@
 name: Gerar APK do Trynnity
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: android
+
     steps:
-    - name: Baixar o código (com o llama.cpp)
-      uses: actions/checkout@v4
+    - name: Checkout repository
+      uses: actions/checkout@v7
       with:
         submodules: recursive
 
-    - name: Java 21
-      uses: actions/setup-java@v4
+    - name: Reclaim disk space
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/share/powershell /opt/ghc /usr/local/.ghcup /usr/local/share/chromium /usr/local/share/edge /usr/local/share/vcpkg /opt/hostedtoolcache/CodeQL
+        sudo apt-get clean
+        df -h /
+
+    - name: Setup Java
+      uses: actions/setup-java@v6
       with:
         distribution: 'zulu'
         java-version: '21'
         cache: 'gradle'
 
-    - name: Android SDK
-      uses: android-actions/setup-android@v3
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v4
       with:
         packages: 'platform-tools'
 
-    # O llama.cpp usa Vulkan (GPU do celular). Mesmos passos do Hórus.
-    - name: Ferramentas do Vulkan
+    - name: Set up Vulkan toolchain for the native build
       run: |
         set -eu
         SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
@@ -45,17 +56,37 @@ jobs:
         for d in vulkan vk_video spirv; do
           [ -d "/usr/include/$d" ] && cp -r "/usr/include/$d" "$VKINC/"
         done
+        test -f "$VKINC/vulkan/vulkan.hpp"
+        test -f "$VKINC/spirv/unified1/spirv.hpp"
         SPIRV_CFG="$(find /usr -name SPIRV-HeadersConfig.cmake 2>/dev/null | head -1)"
+        test -n "$SPIRV_CFG"
         echo "VULKAN_HEADERS_DIR=$VKINC" >> "$GITHUB_ENV"
         echo "SPIRV_HEADERS_INCLUDE_DIR=$VKINC" >> "$GITHUB_ENV"
         echo "SPIRV_HEADERS_DIR=$(dirname "$SPIRV_CFG")" >> "$GITHUB_ENV"
 
-    - name: Gerar APK de teste
-      run: ./gradlew :app:assembleDebug --stacktrace
+    - name: Build debug APK
+      run: ./gradlew app:assembleDebug --stacktrace
 
-    - name: Disponibilizar o APK para download
+    - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: Trynnity-apk
         path: android/app/build/outputs/apk/debug/*.apk
         if-no-files-found: error
+        retention-days: 14
+
+    # Download direto pelo celular, sem .zip:
+    # https://github.com/<dono>/<repo>/releases/tag/trynnity-ultimo
+    - name: Publicar APK para baixar no celular
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -eu
+        APK="$(ls app/build/outputs/apk/debug/*arm64-v8a*.apk 2>/dev/null | head -1 || true)"
+        [ -n "$APK" ] || APK="$(ls app/build/outputs/apk/debug/*.apk | head -1)"
+        cp "$APK" trynnity-arm64.apk
+        gh release delete trynnity-ultimo --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+        gh release create trynnity-ultimo trynnity-arm64.apk -R "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" --prerelease \
+          --title "Trynnity — última versão de teste" \
+          --notes "APK de teste ($(echo "$GITHUB_SHA" | cut -c1-7)). Toque em trynnity-arm64.apk para baixar e depois instale."
