@@ -47,7 +47,7 @@ class VozLive(private val context: Context) {
         }
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("pt", "BR")
+                tts?.setLanguage(Locale("pt", "BR"))
                 ttsPronto = true
             } else {
                 aviso.value = "A voz do celular não está disponível. As respostas aparecem só em texto."
