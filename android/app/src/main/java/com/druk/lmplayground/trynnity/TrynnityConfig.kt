@@ -12,9 +12,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class ProvedorIa(val rotulo: String) {
-    OPENAI("OpenAI (GPT)"),
-    GEMINI("Google (Gemini)"),
+enum class ProvedorIa(val rotulo: String, val gratis: Boolean, val ondePegarChave: String) {
+    GEMINI("Google (Gemini)", true, "aistudio.google.com"),
+    GROQ("Groq", true, "console.groq.com/keys"),
+    OPENROUTER("OpenRouter", true, "openrouter.ai/keys"),
+    ANTHROPIC("Anthropic (Claude)", false, "platform.claude.com/settings/keys"),
+    OPENAI("OpenAI (GPT)", false, "platform.openai.com/api-keys"),
 }
 
 /**
@@ -30,7 +33,14 @@ object TrynnityConfig {
     val reduzirAnimacoes = mutableStateOf(false)
     val legendas = mutableStateOf(true)
     val vibrarAoOuvir = mutableStateOf(true)
-    val provedor = mutableStateOf(ProvedorIa.OPENAI)
+    val enviarContexto = mutableStateOf(true)
+
+    /** Ordem de preferência dos provedores (o primeiro é tentado primeiro). */
+    val ordem = mutableStateOf(ProvedorIa.entries.toList())
+    /** Provedores desligados pelo usuário. */
+    val desligados = mutableStateOf(emptySet<ProvedorIa>())
+    /** Modelo escolhido para cada provedor (vazio = escolher automaticamente). */
+    val modelos = mutableStateOf(emptyMap<ProvedorIa, String>())
 
     fun garantirCarregado(context: Context) {
         if (carregado) return
@@ -40,8 +50,14 @@ object TrynnityConfig {
         reduzirAnimacoes.value = p.getBoolean("reduzir_animacoes", false)
         legendas.value = p.getBoolean("legendas", true)
         vibrarAoOuvir.value = p.getBoolean("vibrar_ao_ouvir", true)
-        provedor.value = runCatching { ProvedorIa.valueOf(p.getString("provedor", null) ?: "") }
-            .getOrDefault(ProvedorIa.OPENAI)
+        enviarContexto.value = p.getBoolean("enviar_contexto", true)
+        val salva = (p.getString("ordem_provedores", null) ?: "")
+            .split(",").mapNotNull { n -> ProvedorIa.entries.firstOrNull { it.name == n } }
+        ordem.value = salva + ProvedorIa.entries.filter { it !in salva }
+        desligados.value = (p.getString("provedores_desligados", null) ?: "")
+            .split(",").mapNotNull { n -> ProvedorIa.entries.firstOrNull { it.name == n } }.toSet()
+        modelos.value = ProvedorIa.entries.associateWith { p.getString("modelo_" + it.name, "") ?: "" }
+            .filterValues { it.isNotBlank() }
         carregado = true
     }
 
@@ -52,8 +68,33 @@ object TrynnityConfig {
             .putBoolean("reduzir_animacoes", reduzirAnimacoes.value)
             .putBoolean("legendas", legendas.value)
             .putBoolean("vibrar_ao_ouvir", vibrarAoOuvir.value)
-            .putString("provedor", provedor.value.name)
+            .putBoolean("enviar_contexto", enviarContexto.value)
+            .putString("ordem_provedores", ordem.value.joinToString(",") { it.name })
+            .putString("provedores_desligados", desligados.value.joinToString(",") { it.name })
+            .apply {
+                ProvedorIa.entries.forEach { putString("modelo_" + it.name, modelos.value[it].orEmpty()) }
+            }
             .apply()
+    }
+
+    fun moverProvedor(context: Context, provedor: ProvedorIa, paraCima: Boolean) {
+        val lista = ordem.value.toMutableList()
+        val i = lista.indexOf(provedor)
+        val j = if (paraCima) i - 1 else i + 1
+        if (i < 0 || j !in lista.indices) return
+        lista[i] = lista[j]; lista[j] = provedor
+        ordem.value = lista
+        salvar(context)
+    }
+
+    fun definirAtivo(context: Context, provedor: ProvedorIa, ativo: Boolean) {
+        desligados.value = if (ativo) desligados.value - provedor else desligados.value + provedor
+        salvar(context)
+    }
+
+    fun definirModelo(context: Context, provedor: ProvedorIa, modelo: String) {
+        modelos.value = modelos.value + (provedor to modelo.trim())
+        salvar(context)
     }
 
     /** Volta tudo ao padrão (usado depois de excluir a conta). */

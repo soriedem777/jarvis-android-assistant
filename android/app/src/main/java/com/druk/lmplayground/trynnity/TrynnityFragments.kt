@@ -3,6 +3,8 @@ package com.druk.lmplayground.trynnity
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -32,7 +34,7 @@ class PainelFragment : Fragment() {
             PlaygroundTheme {
                 PainelScreen(
                     nome = TrynnityPrefs.nome(requireContext()),
-                    aoConversar = { findNavController().navigate(R.id.nav_home) },
+                    aoConversar = { findNavController().navigate(R.id.nav_conversa) },
                     aoModelos = { findNavController().navigate(R.id.nav_models) },
                     aoConfiguracoes = { findNavController().navigate(R.id.nav_config) },
                     aoEmBreve = { nome ->
@@ -172,5 +174,37 @@ class ConfigFragment : Fragment() {
         if (!ok) {
             Toast.makeText(ctx, "Não foi possível apagar tudo. Tente de novo.", Toast.LENGTH_LONG).show()
         }
+    }
+}
+
+/** Conversa por texto com a nuvem e troca automática de provedor. */
+class ConversaFragment : Fragment() {
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = ComposeView(inflater.context).apply {
+        layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        setContent {
+            PlaygroundTheme {
+                ConversaScreen(
+                    aoVoltar = { findNavController().popBackStack() },
+                    aoAbrirOffline = { abrirOffline() },
+                    aoConfigurar = { findNavController().navigate(R.id.nav_config) },
+                )
+            }
+        }
+    }
+
+    /** Copia a última pergunta e abre a conversa com o modelo local (offline). */
+    private fun abrirOffline() {
+        val ultima = HistoricoConversa.itens.lastOrNull { it.papel == "user" }?.texto
+        if (!ultima.isNullOrBlank()) {
+            requireContext().getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText("Trynnity", ultima))
+            Toast.makeText(requireContext(), "Sua pergunta foi copiada. Cole na conversa offline.", Toast.LENGTH_LONG).show()
+        }
+        findNavController().navigate(R.id.nav_home)
     }
 }

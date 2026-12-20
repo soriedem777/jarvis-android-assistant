@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,11 +76,9 @@ fun ConfigScreen(
     val escopo = rememberCoroutineScope()
     val salvar = { TrynnityConfig.salvar(context) }
 
-    var provedor by TrynnityConfig.provedor
-    var chaveDigitada by remember { mutableStateOf("") }
-    var temChave by remember(provedor) { mutableStateOf(CofreChave.temChave(context, provedor)) }
-    var resultadoTeste by remember { mutableStateOf<String?>(null) }
-    var testando by remember { mutableStateOf(false) }
+    var aberto by remember { mutableStateOf<ProvedorIa?>(null) }
+    val ordem by TrynnityConfig.ordem
+    val desligados by TrynnityConfig.desligados
 
     var excluindo by remember { mutableStateOf(false) }
     var confirmacao by remember { mutableStateOf("") }
@@ -102,85 +103,25 @@ fun ConfigScreen(
 
         // ---------- IA na nuvem ----------
         PainelNeon {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TituloSecao("IA na nuvem")
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (temChave) "● Chave salva" else "Sem chave",
-                    fontSize = 12.sp, color = if (temChave) TCores.Verde else TCores.Cinza,
-                )
-            }
+            TituloSecao("IA na nuvem")
             Text(
-                "Com internet, a Trynnity usa a nuvem com a sua chave de API. A chave fica guardada só neste celular, criptografada.",
+                "A Trynnity tenta os provedores nesta ordem. Se um falhar (limite, falta de créditos ou erro), ela passa sozinha para o próximo. Toque no nome para colocar ou trocar a chave.",
                 fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
             )
-            Text("Provedor", fontSize = 13.sp, color = TCores.CinzaClaro)
-            ProvedorIa.entries.forEach { p ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .selectable(selected = provedor == p, role = Role.RadioButton, onClick = {
-                            provedor = p; salvar(); resultadoTeste = null; chaveDigitada = ""
-                        }),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = provedor == p, onClick = null,
-                        colors = RadioButtonDefaults.colors(selectedColor = TCores.Ciano))
-                    Spacer(Modifier.size(8.dp))
-                    Text(p.rotulo, fontSize = 15.sp, color = TCores.Branco)
-                }
-            }
-            OutlinedTextField(
-                value = chaveDigitada,
-                onValueChange = { chaveDigitada = it.trim(); resultadoTeste = null },
-                label = { Text(if (temChave) "Trocar a chave de API" else "Chave de API") },
-                placeholder = { Text("Cole sua chave aqui") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = {
-                        CofreChave.salvar(context, provedor, chaveDigitada)
-                        chaveDigitada = ""; temChave = true; resultadoTeste = "Chave salva."
-                    },
-                    enabled = chaveDigitada.length >= 10,
-                    colors = ButtonDefaults.buttonColors(containerColor = TCores.AzulEletrico, contentColor = TCores.Branco),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Salvar") }
-                OutlinedButton(
-                    onClick = {
-                        val chave = chaveDigitada.ifBlank { CofreChave.ler(context, provedor).orEmpty() }
-                        testando = true; resultadoTeste = "Testando…"
-                        escopo.launch {
-                            resultadoTeste = TesteConexao.testar(provedor, chave)
-                            testando = false
-                        }
-                    },
-                    enabled = !testando && (chaveDigitada.length >= 10 || temChave),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Testar conexão", color = TCores.Ciano) }
-            }
-            resultadoTeste?.let {
-                Text(it, fontSize = 13.sp, color = TCores.Branco,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            if (temChave) {
-                Text(
-                    "Remover chave",
-                    fontSize = 14.sp, color = TCores.Vermelho.copy(alpha = 0.9f),
-                    modifier = Modifier
-                        .clickable(role = Role.Button) {
-                            CofreChave.remover(context, provedor); temChave = false; resultadoTeste = "Chave removida."
-                        }
-                        .padding(vertical = 8.dp),
+            ordem.forEachIndexed { i, p ->
+                CartaoProvedor(
+                    p = p,
+                    posicao = i + 1,
+                    primeiro = i == 0,
+                    ultimo = i == ordem.lastIndex,
+                    ativo = p !in desligados,
+                    aberto = aberto == p,
+                    aoAbrir = { aberto = if (aberto == p) null else p },
                 )
             }
+            LinhaChave("Enviar data, hora e bateria junto com a pergunta", TrynnityConfig.enviarContexto, salvar)
             Text(
-                "Entrar com a conta da OpenAI ou do Google chega numa próxima versão. Por enquanto, use a chave de API.",
+                "As chaves ficam guardadas só neste celular, criptografadas. Entrar com a conta (sem chave) chega numa próxima versão.",
                 fontSize = 12.sp, color = TCores.Cinza, lineHeight = 17.sp,
             )
         }
@@ -299,5 +240,125 @@ private fun LinhaLink(texto: String, aoTocar: () -> Unit) {
     ) {
         Text(texto, fontSize = 15.sp, color = TCores.Ciano, modifier = Modifier.weight(1f))
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TCores.Ciano)
+    }
+}
+
+@Composable
+private fun CartaoProvedor(
+    p: ProvedorIa,
+    posicao: Int,
+    primeiro: Boolean,
+    ultimo: Boolean,
+    ativo: Boolean,
+    aberto: Boolean,
+    aoAbrir: () -> Unit,
+) {
+    val context = LocalContext.current
+    val escopo = rememberCoroutineScope()
+    var temChave by remember(p) { mutableStateOf(CofreChave.temChave(context, p)) }
+    var chaveDigitada by remember(p) { mutableStateOf("") }
+    var resultado by remember(p) { mutableStateOf<String?>(null) }
+    var testando by remember(p) { mutableStateOf(false) }
+    val modelos by TrynnityConfig.modelos
+    var modeloEditado by remember(p, aberto) { mutableStateOf(modelos[p].orEmpty()) }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, if (aberto) TCores.Ciano else TCores.Ciano.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$posicao", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TCores.Ciano)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Configurar ${p.rotulo}", onClick = aoAbrir)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(p.rotulo, fontSize = 15.sp, color = if (ativo) TCores.Branco else TCores.Cinza)
+                Text(
+                    (if (p.gratis) "tem plano grátis" else "pago por uso") + " · " + (if (temChave) "chave salva" else "sem chave"),
+                    fontSize = 12.sp, color = if (temChave) TCores.Verde else TCores.Cinza,
+                )
+            }
+            IconButton(onClick = { TrynnityConfig.moverProvedor(context, p, true) }, enabled = !primeiro) {
+                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Subir ${p.rotulo} na ordem",
+                    tint = if (primeiro) TCores.Cinza.copy(alpha = 0.3f) else TCores.Ciano)
+            }
+            IconButton(onClick = { TrynnityConfig.moverProvedor(context, p, false) }, enabled = !ultimo) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Descer ${p.rotulo} na ordem",
+                    tint = if (ultimo) TCores.Cinza.copy(alpha = 0.3f) else TCores.Ciano)
+            }
+            Switch(
+                checked = ativo,
+                onCheckedChange = { TrynnityConfig.definirAtivo(context, p, it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = TCores.Ciano, checkedThumbColor = TCores.Fundo),
+                modifier = Modifier.semantics { contentDescription = "Usar ${p.rotulo}" },
+            )
+        }
+        if (aberto) {
+            Text("Pegue a chave em ${p.ondePegarChave}", fontSize = 12.sp, color = TCores.CinzaClaro)
+            OutlinedTextField(
+                value = chaveDigitada,
+                onValueChange = { chaveDigitada = it.trim(); resultado = null },
+                label = { Text(if (temChave) "Trocar a chave" else "Chave de API") },
+                placeholder = { Text("Cole sua chave aqui") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    if (chaveDigitada.length >= 10) {
+                        CofreChave.salvar(context, p, chaveDigitada)
+                        chaveDigitada = ""
+                        temChave = true
+                    }
+                    val chave = CofreChave.ler(context, p).orEmpty()
+                    testando = true
+                    resultado = "Testando…"
+                    escopo.launch {
+                        val (mensagem, modelo) = ClienteIa.testarChave(p, chave)
+                        resultado = mensagem
+                        if (modelo != null && TrynnityConfig.modelos.value[p].isNullOrBlank()) {
+                            TrynnityConfig.definirModelo(context, p, modelo)
+                            modeloEditado = modelo
+                        }
+                        testando = false
+                    }
+                },
+                enabled = !testando && (chaveDigitada.length >= 10 || temChave),
+                colors = ButtonDefaults.buttonColors(containerColor = TCores.AzulEletrico, contentColor = TCores.Branco),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text(if (chaveDigitada.length >= 10) "Salvar e testar" else "Testar conexão") }
+            resultado?.let {
+                Text(it, fontSize = 13.sp, color = TCores.Branco,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            OutlinedTextField(
+                value = modeloEditado,
+                onValueChange = { modeloEditado = it },
+                label = { Text("Modelo (vazio = escolher sozinha)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { TrynnityConfig.definirModelo(context, p, modeloEditado); resultado = "Modelo salvo." },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text("Salvar modelo", color = TCores.Ciano) }
+                if (temChave) {
+                    OutlinedButton(
+                        onClick = { CofreChave.remover(context, p); temChave = false; resultado = "Chave removida." },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) { Text("Remover chave", color = TCores.Vermelho) }
+                }
+            }
+        }
     }
 }

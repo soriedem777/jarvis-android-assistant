@@ -75,7 +75,7 @@ fun PainelScreen(
     }
 
     val acoes = listOf(
-        AcaoRapida("Conversar", "Texto e voz", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
+        AcaoRapida("Conversar", "Nuvem com troca automática", Icons.Outlined.Forum, TCores.Ciano, false, aoConversar),
         AcaoRapida("Modelo local", "Baixar e escolher (offline)", Icons.Outlined.Memory, TCores.Verde, false, aoModelos),
         AcaoRapida("Rotinas", "Sempre que… · Automático", Icons.Outlined.Sync, TCores.Roxo, true) { aoEmBreve("Rotinas") },
         AcaoRapida("Agenda", "Compromissos · Lembretes", Icons.Outlined.CalendarMonth, TCores.Amarelo, true) { aoEmBreve("Agenda") },
@@ -168,7 +168,7 @@ fun PainelScreen(
             PainelNeon(corBorda = TCores.Amarelo.copy(alpha = 0.5f)) {
                 TituloSecao("Em construção", TCores.Amarelo)
                 Text(
-                    "Notícias, mapa de alertas, rotinas, agenda e saúde do celular chegam nas próximas versões.",
+                    "Modo Live por voz, rotinas, agenda, notícias, mapa de alertas e saúde do celular chegam nas próximas versões.",
                     fontSize = 13.sp, color = TCores.CinzaClaro, lineHeight = 19.sp,
                 )
             }

@@ -1,0 +1,288 @@
+package com.druk.lmplayground.trynnity
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/** Uma mensagem da conversa. papel = "user" ou "assistant". */
+data class MensagemIa(val papel: String, val texto: String)
+
+/** Erro de um provedor, já com o motivo em português. */
+class ErroIa(val motivo: String, val trocarDeProvedor: Boolean = true) : Exception(motivo)
+
+/** Resultado da Trynnity depois de tentar os provedores em ordem. */
+data class RespostaIa(
+    val texto: String?,
+    val provedor: ProvedorIa?,
+    val modelo: String?,
+    val avisos: List<String>,
+    val semNuvem: Boolean,
+)
+
+/**
+ * Conversa com os provedores de IA na nuvem.
+ * GPT, Groq e OpenRouter usam o formato da OpenAI; Claude e Gemini têm formato próprio.
+ */
+object ClienteIa {
+    private val cliente = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
+    private val JSON = "application/json; charset=utf-8".toMediaType()
+
+    private fun baseCompativelOpenAi(p: ProvedorIa): String? = when (p) {
+        ProvedorIa.OPENAI -> "https://api.openai.com/v1"
+        ProvedorIa.GROQ -> "https://api.groq.com/openai/v1"
+        ProvedorIa.OPENROUTER -> "https://openrouter.ai/api/v1"
+        else -> null
+    }
+
+    // ---------------- Modelos ----------------
+
+    /** Lista os modelos que a chave pode usar. Também serve para testar a chave (não gasta créditos). */
+    suspend fun listarModelos(p: ProvedorIa, chave: String): List<String> = withContext(Dispatchers.IO) {
+        val pedido = when (p) {
+            ProvedorIa.ANTHROPIC -> Request.Builder().url("https://api.anthropic.com/v1/models?limit=100")
+                .header("x-api-key", chave).header("anthropic-version", "2023-06-01").build()
+            ProvedorIa.GEMINI -> Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+                .header("x-goog-api-key", chave).build()
+            ProvedorIa.OPENROUTER -> Request.Builder().url("https://openrouter.ai/api/v1/key")
+                .header("Authorization", "Bearer $chave").build()
+            else -> Request.Builder().url(baseCompativelOpenAi(p) + "/models")
+                .header("Authorization", "Bearer $chave").build()
+        }
+        val corpo = executar(pedido)
+        when (p) {
+            ProvedorIa.GEMINI -> {
+                val arr = JSONObject(corpo).optJSONArray("models") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .filter { m ->
+                        val metodos = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                        metodos.contains("generateContent")
+                    }
+                    .map { it.optString("name").removePrefix("models/") }
+            }
+            ProvedorIa.OPENROUTER -> {
+                // A chave é válida; a lista de modelos do OpenRouter é pública.
+                val lista = executar(Request.Builder().url("https://openrouter.ai/api/v1/models").build())
+                val arr = JSONObject(lista).optJSONArray("data") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
+            }
+            else -> {
+                val arr = JSONObject(corpo).optJSONArray("data") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it).optString("id") }
+            }
+        }.filter { it.isNotBlank() }
+    }
+
+    /** Escolhe um bom modelo de conversa, barato ou grátis, entre os disponíveis. */
+    fun escolherModelo(p: ProvedorIa, disponiveis: List<String>): String? {
+        val proibidos = listOf("embed", "audio", "tts", "transcri", "whisper", "realtime", "image", "vision-only",
+            "moderation", "guard", "search", "live", "dall", "veo", "imagen", "computer", "codex", "aqa")
+        val ok = disponiveis.filter { id -> proibidos.none { id.lowercase().contains(it) } }
+        fun primeiro(vararg chaves: String): String? =
+            chaves.firstNotNullOfOrNull { c -> ok.firstOrNull { it.lowercase().contains(c) } }
+        return when (p) {
+            ProvedorIa.GEMINI -> ok.firstOrNull { it == "gemini-flash-latest" }
+                ?: ok.filter { it.contains("flash") && !it.contains("lite") && !it.contains("preview") && !it.contains("exp") }.maxOrNull()
+                ?: primeiro("flash")
+            ProvedorIa.ANTHROPIC -> primeiro("haiku", "sonnet")
+            ProvedorIa.OPENAI -> ok.filter { it.startsWith("gpt-") && it.contains("mini") && !it.contains("nano") }.maxOrNull()
+                ?: primeiro("gpt-")
+            ProvedorIa.GROQ -> primeiro("llama-3.3-70b", "gpt-oss-120b", "gpt-oss", "llama", "qwen")
+            ProvedorIa.OPENROUTER -> ok.filter { it.endsWith(":free") }.let { gratis ->
+                gratis.firstOrNull { it.contains("llama-3.3-70b") }
+                    ?: gratis.firstOrNull { it.contains("gemma") || it.contains("qwen") || it.contains("deepseek") }
+                    ?: gratis.firstOrNull()
+            }
+        } ?: ok.firstOrNull()
+    }
+
+    /** Testa a chave e devolve uma frase para o usuário + o modelo escolhido (se der certo). */
+    suspend fun testarChave(p: ProvedorIa, chave: String): Pair<String, String?> = try {
+        val lista = listarModelos(p, chave.trim())
+        val modelo = escolherModelo(p, lista)
+        if (modelo == null) "Conectado, mas não encontrei um modelo de conversa nessa conta." to null
+        else "Conectado. A chave funciona. Modelo: $modelo" to modelo
+    } catch (e: ErroIa) {
+        e.motivo to null
+    }
+
+    // ---------------- Conversa ----------------
+
+    suspend fun perguntar(
+        p: ProvedorIa,
+        chave: String,
+        modelo: String,
+        sistema: String,
+        historico: List<MensagemIa>,
+    ): String = withContext(Dispatchers.IO) {
+        val msgs = historico.takeLast(20).dropWhile { it.papel != "user" }
+        val pedido = when (p) {
+            ProvedorIa.ANTHROPIC -> {
+                val corpo = JSONObject()
+                    .put("model", modelo)
+                    .put("max_tokens", 1024)
+                    .put("system", sistema)
+                    .put("messages", JSONArray().apply {
+                        msgs.forEach { put(JSONObject().put("role", it.papel).put("content", it.texto)) }
+                    })
+                Request.Builder().url("https://api.anthropic.com/v1/messages")
+                    .header("x-api-key", chave).header("anthropic-version", "2023-06-01")
+                    .post(corpo.toString().toRequestBody(JSON)).build()
+            }
+            ProvedorIa.GEMINI -> {
+                val corpo = JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sistema))))
+                    .put("contents", JSONArray().apply {
+                        msgs.forEach {
+                            put(JSONObject()
+                                .put("role", if (it.papel == "user") "user" else "model")
+                                .put("parts", JSONArray().put(JSONObject().put("text", it.texto))))
+                        }
+                    })
+                Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent")
+                    .header("x-goog-api-key", chave)
+                    .post(corpo.toString().toRequestBody(JSON)).build()
+            }
+            else -> {
+                val corpo = JSONObject()
+                    .put("model", modelo)
+                    .put("messages", JSONArray().apply {
+                        put(JSONObject().put("role", "system").put("content", sistema))
+                        msgs.forEach { put(JSONObject().put("role", it.papel).put("content", it.texto)) }
+                    })
+                Request.Builder().url(baseCompativelOpenAi(p) + "/chat/completions")
+                    .header("Authorization", "Bearer $chave")
+                    .apply { if (p == ProvedorIa.OPENROUTER) header("X-Title", "Trynnity") }
+                    .post(corpo.toString().toRequestBody(JSON)).build()
+            }
+        }
+        val json = JSONObject(executar(pedido))
+        val texto = when (p) {
+            ProvedorIa.ANTHROPIC -> {
+                val arr = json.optJSONArray("content") ?: JSONArray()
+                (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }
+            }
+            ProvedorIa.GEMINI -> {
+                val partes = json.optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+                (0 until partes.length()).joinToString("") { partes.getJSONObject(it).optString("text") }
+            }
+            else -> json.optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty()
+        }
+        if (texto.isBlank()) throw ErroIa("respondeu vazio")
+        texto.trim()
+    }
+
+    /** Executa o pedido e traduz os erros para português. */
+    private fun executar(pedido: Request): String {
+        val resposta = try {
+            cliente.newCall(pedido).execute()
+        } catch (e: IOException) {
+            throw ErroIa("sem conexão")
+        }
+        val codigo = resposta.code
+        val sucesso = resposta.isSuccessful
+        val corpo = try {
+            resposta.body?.string().orEmpty()
+        } catch (e: IOException) {
+            throw ErroIa("conexão interrompida")
+        } finally {
+            resposta.close()
+        }
+        if (sucesso) return corpo
+        val baixo = corpo.lowercase()
+        throw ErroIa(
+            when {
+                codigo == 402 || baixo.contains("credit") || baixo.contains("insufficient_quota") ||
+                    baixo.contains("billing") -> "sem créditos"
+                codigo == 429 -> "limite de uso atingido"
+                codigo == 401 || codigo == 403 -> "chave recusada"
+                codigo == 404 -> "modelo não encontrado (teste a chave de novo nas Configurações)"
+                codigo >= 500 -> "servidor com problema ($codigo)"
+                else -> "erro $codigo"
+            }
+        )
+    }
+
+    // ---------------- Orquestração com troca automática ----------------
+
+    fun temInternet(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun promptDoSistema(context: Context): String {
+        val nome = TrynnityPrefs.nome(context)
+        val base = StringBuilder()
+            .append("Você é a Trynnity, assistente pessoal do usuário no celular Android dele. ")
+            .append("Responda sempre em português do Brasil, de forma clara, direta e gentil. ")
+            .append("Chame o usuário de $nome. ")
+            .append("Você ainda não consegue abrir apps, ver a agenda, ler notícias ou buscar na internet: ")
+            .append("se pedirem isso, diga com honestidade que essa função chega numa próxima versão. ")
+            .append("Não invente fatos atuais como preços, notícias ou resultados.")
+        if (TrynnityConfig.enviarContexto.value) {
+            val agora = Date()
+            val data = SimpleDateFormat("EEEE, dd 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(agora)
+            val hora = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(agora)
+            val bm = context.getSystemService(BatteryManager::class.java)
+            val bateria = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            val carregando = bm?.isCharging == true
+            base.append("\n\nContexto do celular agora: hoje é $data, são $hora")
+            if (bateria in 0..100) base.append(", bateria em $bateria%").append(if (carregando) " (carregando)" else "")
+            base.append(".")
+        }
+        return base.toString()
+    }
+
+    /** Tenta cada provedor ativo, na ordem escolhida, até um responder. */
+    suspend fun responder(context: Context, historico: List<MensagemIa>): RespostaIa {
+        TrynnityConfig.garantirCarregado(context)
+        val avisos = mutableListOf<String>()
+        if (!temInternet(context)) {
+            return RespostaIa(null, null, null, listOf("Sem internet"), semNuvem = true)
+        }
+        val candidatos = TrynnityConfig.ordem.value
+            .filter { it !in TrynnityConfig.desligados.value }
+            .mapNotNull { p -> CofreChave.ler(context, p)?.let { p to it } }
+        if (candidatos.isEmpty()) {
+            return RespostaIa(null, null, null, listOf("Nenhuma chave de IA configurada"), semNuvem = true)
+        }
+        val sistema = promptDoSistema(context)
+        for ((p, chave) in candidatos) {
+            try {
+                var modelo = TrynnityConfig.modelos.value[p].orEmpty()
+                if (modelo.isBlank()) {
+                    modelo = escolherModelo(p, listarModelos(p, chave))
+                        ?: throw ErroIa("nenhum modelo de conversa disponível")
+                    TrynnityConfig.definirModelo(context, p, modelo)
+                }
+                val texto = perguntar(p, chave, modelo, sistema, historico)
+                return RespostaIa(texto, p, modelo, avisos, semNuvem = false)
+            } catch (e: ErroIa) {
+                avisos += "${p.rotulo}: ${e.motivo}"
+            } catch (e: Exception) {
+                avisos += "${p.rotulo}: resposta inesperada"
+            }
+        }
+        return RespostaIa(null, null, null, avisos, semNuvem = true)
+    }
+}
