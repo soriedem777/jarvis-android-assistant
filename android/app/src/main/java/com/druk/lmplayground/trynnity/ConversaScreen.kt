@@ -141,17 +141,13 @@ fun ConversaScreen(
         pedido = escopo.launch {
             val r = ClienteIa.responder(context, HistoricoConversa.paraIa())
             if (r.texto != null) {
-                val rodape = buildString {
-                    append("via ${r.provedor?.rotulo.orEmpty()}")
-                    if (!r.modelo.isNullOrBlank()) append(" · ${r.modelo}")
-                    if (r.avisos.isNotEmpty()) append("\n").append(r.avisos.joinToString(" · "))
-                }
+                val rodape = r.rodape()
                 itens += ItemConversa("assistant", r.texto, rodape)
             } else {
                 val motivo = r.avisos.joinToString(" · ").ifBlank { "Nenhum provedor respondeu" }
                 itens += ItemConversa(
                     "assistant",
-                    "Não consegui usar a nuvem agora ($motivo). Você pode continuar com o modelo local, offline.",
+                    "Não consegui responder agora ($motivo). Confira os provedores e o modelo local nas Configurações.",
                     semNuvem = true,
                 )
             }
@@ -177,7 +173,7 @@ fun ConversaScreen(
                     modifier = Modifier.semantics { heading() })
                 val primeiro = TrynnityConfig.ordem.value.firstOrNull { it !in TrynnityConfig.desligados.value && CofreChave.temChave(context, it) }
                 Text(
-                    primeiro?.let { "Nuvem: ${it.rotulo} primeiro" } ?: "Sem chave de IA configurada",
+                    primeiro?.let { "Nuvem: ${it.rotulo} primeiro" } ?: if (TrynnityConfig.usarLocalSemInternet.value) "Offline: modelo do celular" else "Nenhuma IA ligada",
                     fontSize = 12.sp, color = if (primeiro != null) TCores.Verde else TCores.Amarelo,
                 )
             }
@@ -278,7 +274,7 @@ private fun Balao(item: ItemConversa, aoAbrirOffline: (String) -> Unit) {
                 OutlinedButton(
                     onClick = { aoAbrirOffline("") },
                     modifier = Modifier.heightIn(min = 44.dp),
-                ) { Text("Conversar offline (modelo local)", color = TCores.Ciano) }
+                ) { Text("Abrir configurações", color = TCores.Ciano) }
             }
         }
         if (item.rodape.isNotBlank()) {

@@ -34,6 +34,10 @@ object TrynnityConfig {
     val legendas = mutableStateOf(true)
     val vibrarAoOuvir = mutableStateOf(true)
     val enviarContexto = mutableStateOf(true)
+    /** Arquivo do modelo local escolhido (vazio = o menor baixado). */
+    val modeloLocal = mutableStateOf("")
+    /** A Trynnity guarda e usa o que você pediu para ela lembrar. */
+    val usarMemoria = mutableStateOf(true)
 
     /** Ordem de preferência dos provedores (o primeiro é tentado primeiro). */
     val ordem = mutableStateOf(ProvedorIa.entries.toList())
@@ -51,6 +55,8 @@ object TrynnityConfig {
         legendas.value = p.getBoolean("legendas", true)
         vibrarAoOuvir.value = p.getBoolean("vibrar_ao_ouvir", true)
         enviarContexto.value = p.getBoolean("enviar_contexto", true)
+        modeloLocal.value = p.getString("modelo_local", "") ?: ""
+        usarMemoria.value = p.getBoolean("usar_memoria", true)
         val salva = (p.getString("ordem_provedores", null) ?: "")
             .split(",").mapNotNull { n -> ProvedorIa.entries.firstOrNull { it.name == n } }
         ordem.value = salva + ProvedorIa.entries.filter { it !in salva }
@@ -69,6 +75,8 @@ object TrynnityConfig {
             .putBoolean("legendas", legendas.value)
             .putBoolean("vibrar_ao_ouvir", vibrarAoOuvir.value)
             .putBoolean("enviar_contexto", enviarContexto.value)
+            .putString("modelo_local", modeloLocal.value)
+            .putBoolean("usar_memoria", usarMemoria.value)
             .putString("ordem_provedores", ordem.value.joinToString(",") { it.name })
             .putString("provedores_desligados", desligados.value.joinToString(",") { it.name })
             .apply {

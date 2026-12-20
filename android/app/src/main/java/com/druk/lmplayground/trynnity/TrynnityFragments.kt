@@ -3,8 +3,6 @@ package com.druk.lmplayground.trynnity
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.KeyguardManager
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -198,15 +196,9 @@ class ConversaFragment : Fragment() {
         }
     }
 
-    /** Copia a última pergunta e abre a conversa com o modelo local (offline). */
+    /** Leva às Configurações para ligar um provedor ou escolher o modelo local. */
     private fun abrirOffline() {
-        val ultima = HistoricoConversa.itens.lastOrNull { it.papel == "user" }?.texto
-        if (!ultima.isNullOrBlank()) {
-            requireContext().getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("Trynnity", ultima))
-            Toast.makeText(requireContext(), "Sua pergunta foi copiada. Cole na conversa offline.", Toast.LENGTH_LONG).show()
-        }
-        findNavController().navigate(R.id.nav_home)
+        findNavController().navigate(R.id.nav_config)
     }
 }
 
@@ -224,15 +216,7 @@ class ModoLiveFragment : Fragment() {
                 ModoLiveScreen(
                     aoVoltar = { findNavController().popBackStack() },
                     aoTeclado = { findNavController().navigate(R.id.nav_conversa) },
-                    aoAbrirOffline = {
-                        val ultima = HistoricoConversa.itens.lastOrNull { it.papel == "user" }?.texto
-                        if (!ultima.isNullOrBlank()) {
-                            requireContext().getSystemService(ClipboardManager::class.java)
-                                ?.setPrimaryClip(ClipData.newPlainText("Trynnity", ultima))
-                            Toast.makeText(requireContext(), "Sua pergunta foi copiada. Cole na conversa offline.", Toast.LENGTH_LONG).show()
-                        }
-                        findNavController().navigate(R.id.nav_home)
-                    },
+                    aoAbrirOffline = { findNavController().navigate(R.id.nav_config) },
                 )
             }
         }

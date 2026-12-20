@@ -127,11 +127,7 @@ class VozLive(private val context: Context) {
             val r = ClienteIa.responder(context, HistoricoConversa.paraIa())
             val resposta = r.texto
             if (resposta != null) {
-                val rodape = buildString {
-                    append("via ${r.provedor?.rotulo.orEmpty()}")
-                    if (!r.modelo.isNullOrBlank()) append(" · ${r.modelo}")
-                    if (r.avisos.isNotEmpty()) append("\n").append(r.avisos.joinToString(" · "))
-                }
+                val rodape = r.rodape()
                 HistoricoConversa.itens += ItemConversa("assistant", resposta, rodape)
                 HistoricoConversa.salvar(context)
                 falar(resposta)
@@ -139,11 +135,11 @@ class VozLive(private val context: Context) {
                 val motivo = r.avisos.joinToString(" · ").ifBlank { "nenhum provedor respondeu" }
                 HistoricoConversa.itens += ItemConversa(
                     "assistant",
-                    "Não consegui usar a nuvem agora ($motivo). Você pode continuar com o modelo local, offline.",
+                    "Não consegui responder agora ($motivo). Confira os provedores e o modelo local nas Configurações.",
                     semNuvem = true,
                 )
                 HistoricoConversa.salvar(context)
-                falar("Não consegui usar a nuvem agora. Você pode continuar com o modelo local.")
+                falar("Não consegui responder agora. Confira as configurações de inteligência artificial.")
             }
         }
     }

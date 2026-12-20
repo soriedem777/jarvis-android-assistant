@@ -31,7 +31,19 @@ data class RespostaIa(
     val modelo: String?,
     val avisos: List<String>,
     val semNuvem: Boolean,
-)
+    /** true = respondeu com o modelo do próprio celular (offline). */
+    val noCelular: Boolean = false,
+) {
+    /** Linha pequena embaixo da resposta: quem respondeu e o que falhou antes. */
+    fun rodape(): String = buildString {
+        if (noCelular) append("no celular · ${modelo.orEmpty()}")
+        else {
+            append("via ${provedor?.rotulo.orEmpty()}")
+            if (!modelo.isNullOrBlank()) append(" · $modelo")
+        }
+        if (avisos.isNotEmpty()) append("\n").append(avisos.joinToString(" · "))
+    }
+}
 
 /**
  * Conversa com os provedores de IA na nuvem.
@@ -266,25 +278,44 @@ object ClienteIa {
             if (bateria in 0..100) base.append("; bateria em $bateria%").append(if (carregando) ", carregando" else "")
             base.append(". Se perguntarem a hora de uma cidade no mesmo fuso do celular, responda com essa hora.")
         }
+        base.append(MemoriaTrynnity.paraPrompt(context))
         base.append("\n\nLimites atuais: você ainda não abre apps, não lê a agenda, não vê notícias e não busca na internet. ")
             .append("Só nesses casos diga que a função chega numa próxima versão. Não invente notícias, preços ou resultados.")
         return base.toString()
     }
 
-    /** Tenta cada provedor ativo, na ordem escolhida, até um responder. */
-    suspend fun responder(context: Context, historico: List<MensagemIa>): RespostaIa {
+    /**
+     * Tenta cada provedor ativo, na ordem escolhida, até um responder.
+     * Sem internet, ou se todos falharem, usa o modelo do celular (se estiver ligado).
+     */
+    suspend fun responder(context: Context, historicoCompleto: List<MensagemIa>): RespostaIa {
         TrynnityConfig.garantirCarregado(context)
+        val historico = historicoCompleto.takeLast(20).dropWhile { it.papel != "user" }
+        val sistema = promptDoSistema(context)
         val avisos = mutableListOf<String>()
-        if (!temInternet(context)) {
-            return RespostaIa(null, null, null, listOf("Sem internet"), semNuvem = true)
+        val daNuvem = if (temInternet(context)) {
+            nuvem(context, sistema, historico, avisos)
+        } else {
+            avisos += "sem internet"
+            null
         }
-        val candidatos = TrynnityConfig.ordem.value
+        val r = daNuvem ?: local(context, sistema, historico, avisos)
+        val texto = r.texto ?: return r
+        val (limpo, aviso) = MemoriaTrynnity.processar(context, texto)
+        return r.copy(texto = limpo, avisos = r.avisos + listOfNotNull(aviso))
+    }
+
+    private suspend fun nuvem(
+        context: Context, sistema: String, historico: List<MensagemIa>, avisos: MutableList<String>,
+    ): RespostaIa? {
+        val comChave = TrynnityConfig.ordem.value.filter { CofreChave.temChave(context, it) }
+        val candidatos = comChave
             .filter { it !in TrynnityConfig.desligados.value }
             .mapNotNull { p -> CofreChave.ler(context, p)?.let { p to it } }
         if (candidatos.isEmpty()) {
-            return RespostaIa(null, null, null, listOf("Nenhuma chave de IA configurada"), semNuvem = true)
+            avisos += if (comChave.isEmpty()) "nenhuma chave de IA configurada" else "todos os provedores estão desligados"
+            return null
         }
-        val sistema = promptDoSistema(context)
         for ((p, chave) in candidatos) {
             try {
                 var modelo = TrynnityConfig.modelos.value[p].orEmpty()
@@ -304,7 +335,7 @@ object ClienteIa {
                         throw e
                     }
                 }
-                return RespostaIa(texto, p, modelo, avisos, semNuvem = false)
+                return RespostaIa(texto, p, modelo, avisos.toList(), semNuvem = false)
             } catch (e: ErroIa) {
                 avisos += "${p.rotulo}: ${e.motivo}"
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -315,6 +346,28 @@ object ClienteIa {
                 avisos += "${p.rotulo}: erro inesperado (${e.javaClass.simpleName}${if (detalhe.isNotBlank()) ": $detalhe" else ""})"
             }
         }
-        return RespostaIa(null, null, null, avisos, semNuvem = true)
+        return null
+    }
+
+    private suspend fun local(
+        context: Context, sistema: String, historico: List<MensagemIa>, avisos: MutableList<String>,
+    ): RespostaIa {
+        if (!TrynnityConfig.usarLocalSemInternet.value) {
+            avisos += "modelo local desligado"
+            return RespostaIa(null, null, null, avisos.toList(), semNuvem = true)
+        }
+        return try {
+            val (texto, nome) = ModeloLocal.responder(context, sistema, historico)
+            RespostaIa(texto, null, nome, avisos.toList(), semNuvem = false, noCelular = true)
+        } catch (e: ErroIa) {
+            avisos += "Celular: ${e.motivo}"
+            RespostaIa(null, null, null, avisos.toList(), semNuvem = true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            android.util.Log.w("Trynnity", "Falha no modelo local", e)
+            avisos += "Celular: erro (${e.javaClass.simpleName})"
+            RespostaIa(null, null, null, avisos.toList(), semNuvem = true)
+        }
     }
 }

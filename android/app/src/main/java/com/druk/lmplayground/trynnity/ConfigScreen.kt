@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +61,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Configurações do Trynnity (etapa 3). */
 @Composable
@@ -133,10 +137,14 @@ fun ConfigScreen(
                 "Sem internet, a Trynnity passa a usar um modelo salvo no celular.",
                 fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
             )
-            LinhaChave("Usar o modelo local quando ficar sem internet", TrynnityConfig.usarLocalSemInternet, salvar)
+            LinhaChave("Usar o modelo do celular sem internet ou se a nuvem falhar", TrynnityConfig.usarLocalSemInternet, salvar)
+            EscolhaModeloLocal(salvar)
             LinhaLink("Baixar ou trocar o modelo local", aoModelos)
             LinhaLink("Ajustes avançados do modelo e ferramentas", aoAvancado)
         }
+
+        // ---------- Memória ----------
+        PainelMemoria(salvar)
 
         // ---------- Acessibilidade ----------
         PainelNeon {
@@ -224,6 +232,99 @@ private fun LinhaChave(texto: String, estado: MutableState<Boolean>, aoMudar: ()
             checked = estado.value, onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedTrackColor = TCores.Ciano, checkedThumbColor = TCores.Fundo),
         )
+    }
+}
+
+/** Lista os modelos de conversa baixados para escolher qual a Trynnity usa offline. */
+@Composable
+private fun EscolhaModeloLocal(salvar: () -> Unit) {
+    val context = LocalContext.current
+    var lista by remember { mutableStateOf<List<com.druk.lmplayground.storage.ModelFile>?>(null) }
+    LaunchedEffect(Unit) {
+        lista = withContext(Dispatchers.IO) { ModeloLocal.modelosDeConversa(context) }
+    }
+    var escolhido by TrynnityConfig.modeloLocal
+    val modelos = lista
+    when {
+        modelos == null -> Text("Procurando modelos baixados…", fontSize = 13.sp, color = TCores.Cinza)
+        modelos.isEmpty() -> Text(
+            "Nenhum modelo baixado ainda. Toque em \"Baixar ou trocar o modelo local\". Os menores (cerca de 1 GB) respondem mais rápido.",
+            fontSize = 13.sp, color = TCores.Amarelo, lineHeight = 18.sp,
+        )
+        else -> Column {
+            Text("Modelo usado pela Trynnity no celular:", fontSize = 14.sp, color = TCores.CinzaClaro)
+            val opcoes = listOf("" to "Automático (o menor, mais rápido)") +
+                modelos.map { it.name to "${it.displayName} · ${android.text.format.Formatter.formatShortFileSize(context, it.sizeBytes)}" }
+            opcoes.forEach { (arquivo, rotulo) ->
+                val marcado = escolhido == arquivo
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(selected = marcado, role = Role.RadioButton, onClick = { escolhido = arquivo; salvar() }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = marcado, onClick = null,
+                        colors = RadioButtonDefaults.colors(selectedColor = TCores.Ciano))
+                    Text(rotulo, fontSize = 14.sp, color = TCores.Branco, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+            Text("Modelos de 1 a 2 GB são os indicados para conversar e falar em tempo real.",
+                fontSize = 12.sp, color = TCores.Cinza, lineHeight = 17.sp)
+        }
+    }
+}
+
+/** O que a Trynnity guardou porque você pediu. Tudo fica só neste celular. */
+@Composable
+private fun PainelMemoria(salvar: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { MemoriaTrynnity.carregar(context) }
+    var confirmar by remember { mutableStateOf(false) }
+    PainelNeon {
+        TituloSecao("Memória")
+        Text(
+            "Diga \"Trynnity, lembre que…\" e ela guarda aqui. Fica só neste celular; nada de senhas ou números de documentos.",
+            fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
+        )
+        LinhaChave("Usar a memória nas respostas", TrynnityConfig.usarMemoria, salvar)
+        if (MemoriaTrynnity.itens.isEmpty()) {
+            Text("Nada guardado ainda.", fontSize = 13.sp, color = TCores.Cinza)
+        }
+        MemoriaTrynnity.itens.toList().asReversed().forEach { item ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, TCores.Verde.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(item.texto, fontSize = 14.sp, color = TCores.Branco, lineHeight = 19.sp,
+                    modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+                IconButton(onClick = { MemoriaTrynnity.remover(context, item) }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Apagar: ${item.texto}", tint = TCores.Vermelho)
+                }
+            }
+        }
+        if (MemoriaTrynnity.itens.isNotEmpty()) {
+            if (!confirmar) {
+                OutlinedButton(onClick = { confirmar = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Apagar toda a memória", color = TCores.Vermelho)
+                }
+            } else {
+                Text("Apagar tudo o que a Trynnity guardou? Não dá para desfazer.", fontSize = 14.sp, color = TCores.Amarelo)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { MemoriaTrynnity.apagarTudo(context); confirmar = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = TCores.Vermelho),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Apagar tudo") }
+                    OutlinedButton(onClick = { confirmar = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Cancelar", color = TCores.Ciano)
+                    }
+                }
+            }
+        }
     }
 }
 
