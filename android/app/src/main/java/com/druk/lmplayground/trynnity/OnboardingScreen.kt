@@ -111,7 +111,8 @@ fun OnboardingScreen(
                 listOf(
                     "Conversas, memória e rotinas ficam guardadas só neste celular.",
                     "Agenda, contatos e localização só com a sua permissão, que pode ser retirada a qualquer momento.",
-                    "Quando usa a IA na nuvem, o texto do pedido vai para o provedor que você escolher (OpenAI ou Google).",
+                    "Quando usa a IA na nuvem, o texto do pedido vai para o provedor que você escolher.",
+                    "A IA pode errar. Confira o que for importante, principalmente saúde, dinheiro e leis.",
                     "Você pode apagar tudo nas Configurações.",
                 ).forEach { item ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

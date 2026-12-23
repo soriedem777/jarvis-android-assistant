@@ -131,16 +131,20 @@ fun ConfigScreen(
         }
 
         // ---------- Modelo local ----------
-        PainelNeon {
-            TituloSecao("Modelo local (offline)")
-            Text(
-                "Sem internet, a Trynnity passa a usar um modelo salvo no celular.",
-                fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
-            )
-            LinhaChave("Usar o modelo do celular sem internet ou se a nuvem falhar", TrynnityConfig.usarLocalSemInternet, salvar)
-            EscolhaModeloLocal(salvar)
-            LinhaLink("Baixar ou trocar o modelo local", aoModelos)
-            LinhaLink("Ajustes avançados do modelo e ferramentas", aoAvancado)
+        // Só na versão dev. Na versão pública (Play Store) a Trynnity usa apenas os
+        // provedores oficiais, sem carregar modelos livres do celular.
+        if (com.druk.lmplayground.BuildConfig.DEV) {
+            PainelNeon {
+                TituloSecao("Modelo local (offline)")
+                Text(
+                    "Sem internet, a Trynnity passa a usar um modelo salvo no celular.",
+                    fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
+                )
+                LinhaChave("Usar o modelo do celular sem internet ou se a nuvem falhar", TrynnityConfig.usarLocalSemInternet, salvar)
+                EscolhaModeloLocal(salvar)
+                LinhaLink("Baixar ou trocar o modelo local", aoModelos)
+                LinhaLink("Ajustes avançados do modelo e ferramentas", aoAvancado)
+            }
         }
 
         // ---------- Memória ----------

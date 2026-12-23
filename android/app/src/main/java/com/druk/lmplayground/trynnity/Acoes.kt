@@ -21,6 +21,7 @@ object Acoes {
     fun processar(context: Context, resposta: String): Resultado {
         val avisos = mutableListOf<String>()
         val falhas = mutableListOf<String>()
+        val diasReconsultar = sortedSetOf<Long>()
         marca.findAll(resposta).forEach { m ->
             val tipo = m.groupValues[1].uppercase()
             try {
@@ -36,6 +37,7 @@ object Acoes {
                             val antes = Agenda.buscar(context, id)
                             Agenda.apagar(context, id)
                             avisos += "apaguei da agenda: ${antes?.titulo ?: "compromisso"}"
+                            antes?.let { diasReconsultar += diaChave(it.inicio) }
                             Atividades.registrar(context, TipoAtividade.AGENDA, "Apagou da agenda: ${antes?.titulo ?: id}")
                         }
                     }
@@ -54,8 +56,29 @@ object Acoes {
         }
         // Confirmação real, dita pelo app (não pela IA).
         if (avisos.isNotEmpty()) limpo += "\n\nFeito: " + avisos.joinToString("; ") + "."
+        // Depois de apagar, relê a agenda direto do celular (não espera o Google Agenda sincronizar).
+        if (diasReconsultar.isNotEmpty()) {
+            val fmtDia = SimpleDateFormat("EEEE dd/MM", BR)
+            val sb = StringBuilder("\n\nAgenda agora (direto do celular):")
+            diasReconsultar.forEach { dk ->
+                val cal = Calendar.getInstance().apply { timeInMillis = dk }
+                val restantes = runCatching { Agenda.doDia(context, cal) }.getOrDefault(emptyList())
+                sb.append("\n").append(fmtDia.format(Date(dk)).replaceFirstChar { it.uppercase() }).append(": ")
+                sb.append(
+                    if (restantes.isEmpty()) "sem mais compromissos."
+                    else restantes.joinToString("; ") { Agenda.descrever(it, comDia = false) }
+                )
+            }
+            limpo += sb.toString()
+        }
         return Resultado(limpo, avisos, falhas)
     }
+
+    /** Começo do dia (00:00) de um instante, para agrupar o que reconsultar. */
+    private fun diaChave(millis: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     private val disseQueFez = Regex("\\b(agendei|apaguei|apagando|removi|excluí|alterei|remarquei|mudei o hor[áa]rio|criei a rotina)", RegexOption.IGNORE_CASE)
 
@@ -99,7 +122,9 @@ object Acoes {
         val id = Agenda.criar(context, titulo, inicio, fim, diaInteiro, o.optString("local"), lembrar)
         val desc = Agenda.buscar(context, id)?.let { Agenda.descrever(it) } ?: titulo
         Atividades.registrar(context, TipoAtividade.AGENDA, "Agendou: $titulo")
-        return "na agenda: $desc"
+        // Avisa, sem falhar, quando o horário pedido já passou (ex.: "hoje às 15h" com 17h no relógio).
+        val passou = !diaInteiro && inicio < System.currentTimeMillis() - 120_000
+        return "na agenda: $desc" + if (passou) " (atenção: esse horário já passou)" else ""
     }
 
     private fun mudar(context: Context, o: JSONObject): String {

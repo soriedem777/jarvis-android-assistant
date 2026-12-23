@@ -390,7 +390,8 @@ object ClienteIa {
     private suspend fun local(
         context: Context, sistema: String, historico: List<MensagemIa>, avisos: MutableList<String>,
     ): RespostaIa {
-        if (!TrynnityConfig.usarLocalSemInternet.value) {
+        // Na versão pública (Play Store) o modelo local livre não é usado; só provedores oficiais.
+        if (!com.druk.lmplayground.BuildConfig.DEV || !TrynnityConfig.usarLocalSemInternet.value) {
             avisos += "modelo local desligado"
             return RespostaIa(null, null, null, avisos.toList(), semNuvem = true)
         }

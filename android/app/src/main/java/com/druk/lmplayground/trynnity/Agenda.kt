@@ -210,6 +210,8 @@ object Agenda {
         sb.append(
             "\nCOMO MEXER NA AGENDA: para criar, você precisa da DATA e da HORA de início. " +
                 "Se o usuário não disse a data, pergunte a data; se não disse a hora, pergunte a hora; nunca invente. " +
+                "Se a data e a hora pedidas já passaram, avise numa frase que esse horário já passou e pergunte se é para amanhã ou outro horário antes de criar. " +
+                "Depois de apagar, o app relê a agenda e mostra como ela ficou; não diga que vai conferir, o app já confere. " +
                 "Se não disser a hora de término, use 1 hora de duração. Use como título exatamente o que ele falou (ex.: 'Visita com João'). " +
                 "Quando tiver tudo, confirme numa frase e escreva no final, numa linha só: " +
                 "[[AGENDA_CRIAR: {\"titulo\":\"…\",\"inicio\":\"AAAA-MM-DD HH:MM\",\"fim\":\"AAAA-MM-DD HH:MM\",\"local\":\"\",\"lembrar_min\":30}]] " +
