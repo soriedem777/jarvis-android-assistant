@@ -297,7 +297,8 @@ object ClienteIa {
         val sistema = promptDoSistema(context) +
             dadosAoVivo(context, historico.lastOrNull { it.papel == "user" }?.texto.orEmpty()) +
             (if (sobreAgenda.containsMatchIn(recentes)) Acoes.calendarioParaIa() + Agenda.paraIa(context) else "") +
-            (if (sobreRotina.containsMatchIn(recentes)) Rotinas.paraIa(context) else "")
+            (if (sobreRotina.containsMatchIn(recentes)) Rotinas.paraIa(context) else "") +
+            (if (sobreWhatsApp.containsMatchIn(recentes)) WhatsApp.paraIa(context) else "")
         val avisos = mutableListOf<String>()
         val daNuvem = if (temInternet(context)) {
             nuvem(context, sistema, historico, avisos)
@@ -323,6 +324,8 @@ object ClienteIa {
 
     private val sobreAgenda = Regex("agend|agenda|compromiss|reuni[ãa]o|visita|consulta|marc[ae]r|marquei|evento|lembr[ae]-?me|me lembr|desmarc|remarc|cancel|apag|exclu|remov|amanh[ãa]|hoje [àa]s|semana que vem|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|\\d{1,2} ?h", RegexOption.IGNORE_CASE)
     private val sobreRotina = Regex("rotina|sempre que|todo dia|todos os dias|toda manh[ãa]|quando eu acordar|ao acordar|playlist|spotify", RegexOption.IGNORE_CASE)
+
+    private val sobreWhatsApp = Regex("whats\\s?app|whats|zap|zapz[ae]|mandar mensagem|manda mensagem|respond[ae]r? (o|a|no|pro|pra|essa|esse|essas|esses)?\\s*(mensage|whats|zap)|quem me (mandou|chamou)|mensagens no celular", RegexOption.IGNORE_CASE)
 
     private val sobreNoticias = Regex("not[íi]cia|manchete|aconteceu hoje|novidades do dia", RegexOption.IGNORE_CASE)
     private val sobreMundo = Regex("terremoto|sismo|tremor|tempestade|furac[ãa]o|ciclone|tuf[ãa]o|clima|tempo (agora|hoje|aqui|l[áa] fora)|vai chover|chuva|temperatura|quantos graus|calor|frio", RegexOption.IGNORE_CASE)

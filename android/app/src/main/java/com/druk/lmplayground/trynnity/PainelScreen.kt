@@ -308,6 +308,7 @@ private fun iconeAtividade(t: TipoAtividade): Pair<ImageVector, Color> = when (t
     TipoAtividade.MAPA -> Icons.Outlined.Public to TCores.Vermelho
     TipoAtividade.AGENDA -> Icons.Outlined.CalendarMonth to TCores.Amarelo
     TipoAtividade.ROTINA -> Icons.Outlined.Sync to TCores.Roxo
+    TipoAtividade.WHATSAPP -> Icons.Outlined.Forum to TCores.Verde
 }
 
 @Composable

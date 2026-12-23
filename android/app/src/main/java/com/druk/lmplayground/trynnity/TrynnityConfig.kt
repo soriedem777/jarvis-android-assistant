@@ -39,6 +39,9 @@ object TrynnityConfig {
     /** A Trynnity guarda e usa o que você pediu para ela lembrar. */
     val usarMemoria = mutableStateOf(true)
 
+    /** Ler e responder o WhatsApp pelas notificações (precisa também da permissão do sistema). */
+    val whatsappLigado = mutableStateOf(true)
+
     /** Ordem de preferência dos provedores (o primeiro é tentado primeiro). */
     val ordem = mutableStateOf(ProvedorIa.entries.toList())
     /** Provedores desligados pelo usuário. */
@@ -57,6 +60,7 @@ object TrynnityConfig {
         enviarContexto.value = p.getBoolean("enviar_contexto", true)
         modeloLocal.value = p.getString("modelo_local", "") ?: ""
         usarMemoria.value = p.getBoolean("usar_memoria", true)
+        whatsappLigado.value = p.getBoolean("whatsapp_ligado", true)
         val salva = (p.getString("ordem_provedores", null) ?: "")
             .split(",").mapNotNull { n -> ProvedorIa.entries.firstOrNull { it.name == n } }
         ordem.value = salva + ProvedorIa.entries.filter { it !in salva }
@@ -77,6 +81,7 @@ object TrynnityConfig {
             .putBoolean("enviar_contexto", enviarContexto.value)
             .putString("modelo_local", modeloLocal.value)
             .putBoolean("usar_memoria", usarMemoria.value)
+            .putBoolean("whatsapp_ligado", whatsappLigado.value)
             .putString("ordem_provedores", ordem.value.joinToString(",") { it.name })
             .putString("provedores_desligados", desligados.value.joinToString(",") { it.name })
             .apply {

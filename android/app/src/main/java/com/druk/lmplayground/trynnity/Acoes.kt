@@ -13,7 +13,7 @@ import java.util.Locale
  * O app confere tudo antes de mexer na agenda; a IA não acessa nada sozinha.
  */
 object Acoes {
-    private val marca = Regex("\\[\\[\\s*(AGENDA_CRIAR|AGENDA_MUDAR|AGENDA_APAGAR|ROTINA_CRIAR)\\s*:\\s*(\\{.*?\\}(?:\\s*,\\s*\\{.*?\\})*)\\s*]]", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val marca = Regex("\\[\\[\\s*(AGENDA_CRIAR|AGENDA_MUDAR|AGENDA_APAGAR|ROTINA_CRIAR|WHATSAPP_RESPONDER)\\s*:\\s*(\\{.*?\\}(?:\\s*,\\s*\\{.*?\\})*)\\s*]]", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val BR = Locale("pt", "BR")
 
     data class Resultado(val texto: String, val avisos: List<String>, val falhas: List<String>)
@@ -42,11 +42,16 @@ object Acoes {
                         }
                     }
                     "ROTINA_CRIAR" -> avisos += criarRotina(context, o)
+                    "WHATSAPP_RESPONDER" -> avisos += responderWhatsApp(context, o)
                 }
             } catch (e: ErroIa) {
                 falhas += e.motivo
             } catch (e: Exception) {
-                falhas += "não entendi o pedido de ${if (tipo.startsWith("ROTINA")) "rotina" else "agenda"}"
+                falhas += "não entendi o pedido de " + when {
+                    tipo.startsWith("ROTINA") -> "rotina"
+                    tipo.startsWith("WHATSAPP") -> "WhatsApp"
+                    else -> "agenda"
+                }
             }
         }
         var limpo = resposta.replace(marca, "").trim()
@@ -138,6 +143,13 @@ object Acoes {
         val desc = Agenda.buscar(context, id)?.let { Agenda.descrever(it) } ?: "compromisso"
         Atividades.registrar(context, TipoAtividade.AGENDA, "Alterou: ${titulo ?: desc}")
         return "agenda alterada: $desc"
+    }
+
+    private fun responderWhatsApp(context: Context, o: JSONObject): String {
+        val conversa = o.optString("conversa").trim().ifBlank { throw ErroIa("não sei em qual conversa do WhatsApp responder") }
+        val texto = o.optString("texto").trim().ifBlank { throw ErroIa("faltou o texto da resposta do WhatsApp") }
+        WhatsApp.responder(context, conversa, texto)
+        return "respondi no WhatsApp para $conversa"
     }
 
     private fun criarRotina(context: Context, o: JSONObject): String {

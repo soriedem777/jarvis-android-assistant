@@ -86,6 +86,19 @@
             android:foregroundServiceType="dataSync"
             android:exported="false" />
 
+        <!-- WhatsApp pelas notificações (NotificationListenerService + RemoteInput).
+             Sem automação por acessibilidade. O usuário autoriza em
+             Ajustes > Notificações > Acesso a notificações. -->
+        <service
+            android:name="com.druk.lmplayground.trynnity.WhatsAppListener"
+            android:label="Trynnity — WhatsApp"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- AppCompat per-app language: enables automatic storage of the user's language
              preference on pre-Android 13 devices. On Android 13+ the system handles it
              via the android:localeConfig declaration above. -->

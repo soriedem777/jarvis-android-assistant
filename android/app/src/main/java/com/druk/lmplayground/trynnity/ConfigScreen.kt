@@ -170,6 +170,31 @@ fun ConfigScreen(
             Text("O app funciona com o TalkBack do Android.", fontSize = 12.sp, color = TCores.Cinza)
         }
 
+        // ---------- WhatsApp ----------
+        PainelNeon {
+            TituloSecao("WhatsApp")
+            val temAcesso = WhatsApp.temAcesso(context)
+            Text(
+                "A Trynnity lê e responde o WhatsApp pelas notificações, sem automação por acessibilidade. É preciso autorizar o acesso às notificações do celular.",
+                fontSize = 14.sp, color = TCores.CinzaClaro, lineHeight = 20.sp,
+            )
+            LinhaChave("Ler e responder o WhatsApp", TrynnityConfig.whatsappLigado) {
+                if (!TrynnityConfig.whatsappLigado.value) WhatsApp.limpar()
+                salvar()
+            }
+            Text(
+                if (temAcesso) "Acesso às notificações: autorizado." else "Acesso às notificações: ainda não autorizado.",
+                fontSize = 13.sp, color = if (temAcesso) TCores.Ciano else TCores.Amarelo,
+            )
+            LinhaLink(if (temAcesso) "Rever acesso às notificações" else "Autorizar acesso às notificações") {
+                WhatsApp.abrirAjustesAcesso(context)
+            }
+            Text(
+                "As mensagens ficam só neste celular, na memória do app enquanto ele está aberto. Nada é enviado para fora.",
+                fontSize = 12.sp, color = TCores.Cinza, lineHeight = 17.sp,
+            )
+        }
+
         // ---------- Privacidade ----------
         PainelNeon {
             TituloSecao("Privacidade")
